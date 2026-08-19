@@ -111,8 +111,16 @@ export async function POST(request: Request) {
       return redirectWithError(request, "Nie udalo sie przetworzyc zdjecia. Wybierz inny plik JPG, PNG albo WEBP.");
     }
 
-    await mkdir(uploadDir, { recursive: true });
-    await writeFile(path.join(uploadDir, fileName), optimizedAvatar);
+    try {
+      await mkdir(uploadDir, { recursive: true });
+      await writeFile(path.join(uploadDir, fileName), optimizedAvatar);
+    } catch (error) {
+      console.error("Failed to save profile avatar", error);
+      return redirectWithError(
+        request,
+        "Nie udalo sie zapisac zdjecia na serwerze. Sprawdz konfiguracje katalogu uploadow."
+      );
+    }
 
     if (profile.avatarUrl?.startsWith("/uploads/avatars/")) {
       const previousAvatarPath = path.join(uploadDir, path.basename(profile.avatarUrl));
@@ -122,20 +130,28 @@ export async function POST(request: Request) {
     avatarUrl = `/uploads/avatars/${fileName}`;
   }
 
-  await prisma.playerProfile.update({
-    where: { id: profile.id },
-    data: {
-      displayName: parsed.displayName,
-      jerseyNumber: parsed.jerseyNumber,
-      heightCm: parsed.heightCm,
-      age: parsed.age,
-      city: parsed.city?.trim() || null,
-      preferredPosition: parsed.preferredPosition,
-      favoritePlayer: parsed.favoritePlayer?.trim() || null,
-      favoriteTeam: parsed.favoriteTeam?.trim() || null,
-      avatarUrl
-    }
-  });
+  try {
+    await prisma.playerProfile.update({
+      where: { id: profile.id },
+      data: {
+        displayName: parsed.displayName,
+        jerseyNumber: parsed.jerseyNumber,
+        heightCm: parsed.heightCm,
+        age: parsed.age,
+        city: parsed.city?.trim() || null,
+        preferredPosition: parsed.preferredPosition,
+        favoritePlayer: parsed.favoritePlayer?.trim() || null,
+        favoriteTeam: parsed.favoriteTeam?.trim() || null,
+        avatarUrl
+      }
+    });
+  } catch (error) {
+    console.error("Failed to update player profile", error);
+    return redirectWithError(
+      request,
+      "Nie udalo sie zapisac profilu w bazie. Sprawdz migracje na serwerze."
+    );
+  }
 
   revalidatePath("/app/profile");
   revalidatePath("/app/players");

@@ -133,6 +133,11 @@ export function ProfileForm({
         body: formData
       });
 
+      if (!response.ok) {
+        setFormError(await readProfileSaveError(response));
+        return;
+      }
+
       window.location.assign(response.url || "/app/profile");
     } catch {
       setFormError("Nie udalo sie zapisac profilu.");
@@ -371,4 +376,18 @@ export function ProfileForm({
       </button>
     </form>
   );
+}
+
+async function readProfileSaveError(response: Response) {
+  const contentType = response.headers.get("content-type") ?? "";
+
+  if (contentType.includes("application/json")) {
+    const body = await response.json().catch(() => null);
+
+    if (body && typeof body.error === "string") {
+      return body.error;
+    }
+  }
+
+  return "Nie udalo sie zapisac profilu. Sprawdz logi aplikacji na serwerze.";
 }
