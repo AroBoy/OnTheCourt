@@ -1,0 +1,9 @@
+.next
+node_modules
+npm-debug.log
+tsconfig.tsbuildinfo
+Dockerfile
+docker-compose.yml
+.env
+.git
+public/uploads

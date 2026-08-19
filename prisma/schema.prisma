@@ -1,0 +1,729 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  PLAYER
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  LEFT
+}
+
+enum SportCode {
+  BASKETBALL
+  FOOTBALL
+  VOLLEYBALL
+}
+
+enum ScoreUnit {
+  POINTS
+  GOALS
+  SETS
+}
+
+enum GroupStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum SeasonStatus {
+  PLANNED
+  ACTIVE
+  FINISHED
+  ARCHIVED
+}
+
+enum PositionCode {
+  PG
+  SG
+  SF
+  PF
+  C
+}
+
+enum DominantHand {
+  LEFT
+  RIGHT
+  BOTH
+}
+
+enum ExperienceLevel {
+  BEGINNER
+  RECREATIONAL
+  AMATEUR
+  LEAGUE
+}
+
+enum SelfAssessmentType {
+  SPEED
+  SHOOTER
+  PLAYMAKER
+  DEFENDER
+  PHYSICAL
+  BALL_HANDLER
+  REBOUNDER
+  TEAM_PLAYER
+}
+
+enum EventStatus {
+  OPEN
+  CLOSED
+  PLAYING
+  FINISHED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  GOING
+  NOT_GOING
+  WAITLIST
+  UNKNOWN
+}
+
+enum TeamCode {
+  BLUE
+  RED
+  GREEN
+  BLACK
+  WHITE
+  YELLOW
+}
+
+enum MatchStatus {
+  PLANNED
+  PLAYING
+  FINISHED
+  CANCELLED
+}
+
+enum XpTransactionType {
+  CHECK_IN
+  MATCH_WIN
+  VOTE_CAST
+  GAME_MVP
+  TEAM_MVP
+  BEST_DEFENDER
+  TEAM_PLAYER
+  OFFENSIVE_PLAYER
+  REBOUNDER
+  PLAYMAKER
+  STREAK_3
+  STREAK_5
+  STREAK_10
+  ACHIEVEMENT
+  MANUAL_ADJUSTMENT
+}
+
+enum VoteScope {
+  EVENT
+  MATCH
+}
+
+enum VoteSessionStatus {
+  OPEN
+  CLOSED
+  FINALIZED
+  CANCELLED
+}
+
+enum VoteCategory {
+  GAME_MVP
+  BEST_DEFENDER
+  TEAM_PLAYER
+  OFFENSIVE_PLAYER
+  REBOUNDER
+  PLAYMAKER
+}
+
+enum AuditAction {
+  ATTENDANCE_CHANGED
+  CHECKED_IN
+  TEAMS_BALANCED
+  TEAM_MEMBER_MOVED
+  MATCH_RESULT_RECORDED
+  RATING_UPDATED
+  XP_AWARDED
+  VOTING_FINALIZED
+  INVITE_REVOKED
+}
+
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique
+  passwordHash   String
+  name           String?
+  avatarUrl      String?
+  emailVerifiedAt DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  sessions                 Session[]
+  organizationMemberships  OrganizationMembership[]
+  groupMemberships         GroupMembership[]
+  playerProfiles           PlayerProfile[]
+  createdInvites           InviteToken[]              @relation("InviteCreator")
+  createdEvents            Event[]                    @relation("EventCreator")
+  auditLogs                AuditLog[]                 @relation("AuditActor")
+  pushSubscriptions        PushSubscription[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships OrganizationMembership[]
+  groups      Group[]
+  seasons     Season[]
+  invites     InviteToken[]
+  xpRules     XpRule[]
+  levels      LevelConfig[]
+  auditLogs   AuditLog[]
+}
+
+model OrganizationMembership {
+  id             String           @id @default(cuid())
+  userId         String
+  organizationId String
+  role           OrganizationRole @default(PLAYER)
+  status         MembershipStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, role])
+}
+
+model Sport {
+  id        String    @id @default(cuid())
+  code      SportCode @unique
+  name      String
+  teamSize  Int
+  scoreUnit ScoreUnit
+  config    Json
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  groups Group[]
+}
+
+model Group {
+  id             String      @id @default(cuid())
+  organizationId String
+  sportId        String
+  name           String
+  slug           String
+  status         GroupStatus @default(ACTIVE)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sport            Sport             @relation(fields: [sportId], references: [id])
+  memberships      GroupMembership[]
+  playerProfiles   PlayerProfile[]
+  events           Event[]
+  invites          InviteToken[]
+  seasons          Season[]
+  achievements     Achievement[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@index([sportId])
+}
+
+model GroupMembership {
+  id        String           @id @default(cuid())
+  userId    String
+  groupId   String
+  role      OrganizationRole @default(PLAYER)
+  status    MembershipStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId])
+  @@index([groupId, role])
+}
+
+model InviteToken {
+  id             String           @id @default(cuid())
+  organizationId String
+  groupId        String?
+  tokenHash      String           @unique
+  role           OrganizationRole @default(PLAYER)
+  maxUses        Int?
+  uses           Int              @default(0)
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdById    String
+  createdAt      DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  group        Group?       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdBy    User        @relation("InviteCreator", fields: [createdById], references: [id])
+
+  @@index([organizationId])
+  @@index([groupId])
+}
+
+model Season {
+  id             String       @id @default(cuid())
+  organizationId String
+  groupId        String?
+  name           String
+  startDate      DateTime
+  endDate        DateTime?
+  status         SeasonStatus @default(PLANNED)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  group        Group?       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  events       Event[]
+
+  @@index([organizationId, status])
+  @@index([groupId, status])
+}
+
+model PlayerProfile {
+  id                    String           @id @default(cuid())
+  userId                String
+  groupId               String
+  displayName           String
+  avatarUrl             String?
+  jerseyNumber          Int?
+  heightCm              Int?
+  age                   Int?
+  city                  String?
+  preferredPosition     PositionCode?
+  secondaryPosition     PositionCode?
+  dominantHand          DominantHand?
+  experienceLevel       ExperienceLevel?
+  favoritePlayer        String?
+  favoriteTeam          String?
+  bio                   String?
+  currentMmr            Int              @default(1000)
+  totalXp               Int              @default(0)
+  currentAttendanceStreak Int            @default(0)
+  longestAttendanceStreak Int            @default(0)
+  currentWinStreak      Int              @default(0)
+  longestWinStreak      Int              @default(0)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  user                User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group               Group                  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  selfAssessments     PlayerSelfAssessment[]
+  attendance          Attendance[]
+  attendanceHistory   AttendanceHistory[]
+  teamMemberships     TeamMember[]
+  matchParticipations MatchParticipant[]
+  ratingHistory       RatingHistory[]
+  xpTransactions      XpTransaction[]
+  voteChoicesCast     VoteChoice[]           @relation("VoteVoter")
+  voteChoicesReceived VoteChoice[]           @relation("VoteNominee")
+  voteResultsWon      VoteResult[]           @relation("VoteWinner")
+  attributes          PlayerAttributes?
+  achievements        PlayerAchievement[]
+
+  @@unique([userId, groupId])
+  @@unique([groupId, displayName])
+  @@index([groupId, currentMmr])
+  @@index([groupId, totalXp])
+}
+
+model PlayerSelfAssessment {
+  id              String             @id @default(cuid())
+  playerProfileId String
+  type            SelfAssessmentType
+  createdAt       DateTime           @default(now())
+
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([playerProfileId, type])
+}
+
+model Event {
+  id                   String      @id @default(cuid())
+  groupId              String
+  seasonId             String?
+  createdById          String
+  title                String
+  location             String
+  startsAt             DateTime
+  registrationDeadline DateTime?
+  maxPlayers           Int
+  status               EventStatus @default(OPEN)
+  recurrenceRule       String?
+  recurringSeriesId    String?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  group             Group               @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  season            Season?             @relation(fields: [seasonId], references: [id], onDelete: SetNull)
+  createdBy         User                @relation("EventCreator", fields: [createdById], references: [id])
+  attendance        Attendance[]
+  attendanceHistory AttendanceHistory[]
+  teams             Team[]
+  matches           Match[]
+  voteSessions      VoteSession[]
+  xpTransactions    XpTransaction[]
+  auditLogs         AuditLog[]
+
+  @@index([groupId, startsAt])
+  @@index([seasonId])
+  @@index([status])
+}
+
+model Attendance {
+  id                 String           @id @default(cuid())
+  eventId            String
+  playerProfileId    String
+  registeredStatus   AttendanceStatus @default(UNKNOWN)
+  checkedIn          Boolean          @default(false)
+  checkedInAt        DateTime?
+  statusChangedAt    DateTime         @default(now())
+  waitlistPosition   Int?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  event         Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, playerProfileId])
+  @@index([eventId, registeredStatus, statusChangedAt])
+}
+
+model AttendanceHistory {
+  id              String           @id @default(cuid())
+  eventId         String
+  playerProfileId String
+  fromStatus      AttendanceStatus?
+  toStatus        AttendanceStatus
+  checkedIn       Boolean?
+  changedByUserId String?
+  createdAt       DateTime         @default(now())
+
+  event         Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, createdAt])
+  @@index([playerProfileId, createdAt])
+}
+
+model Team {
+  id        String   @id @default(cuid())
+  eventId   String
+  code      TeamCode
+  name      String
+  colorHex  String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event              Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  members            TeamMember[]
+  matchesAsTeamA     Match[]            @relation("MatchTeamA")
+  matchesAsTeamB     Match[]            @relation("MatchTeamB")
+  matchParticipations MatchParticipant[]
+
+  @@unique([eventId, code])
+  @@index([eventId])
+}
+
+model TeamMember {
+  id              String   @id @default(cuid())
+  teamId          String
+  playerProfileId String
+  assignedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  team          Team          @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, playerProfileId])
+  @@index([playerProfileId])
+}
+
+model Match {
+  id         String      @id @default(cuid())
+  eventId    String
+  teamAId    String
+  teamBId    String
+  scoreA     Int?
+  scoreB     Int?
+  period     Int         @default(1)
+  clockSecondsRemaining Int @default(600)
+  clockRunning Boolean   @default(false)
+  clockStartedAt DateTime?
+  status     MatchStatus @default(PLANNED)
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  event             Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  teamA             Team               @relation("MatchTeamA", fields: [teamAId], references: [id])
+  teamB             Team               @relation("MatchTeamB", fields: [teamBId], references: [id])
+  participants      MatchParticipant[]
+  ratingHistory     RatingHistory[]
+  xpTransactions    XpTransaction[]
+  voteSessions      VoteSession[]
+  auditLogs         AuditLog[]
+
+  @@index([eventId, status])
+  @@index([finishedAt])
+}
+
+model MatchParticipant {
+  id              String   @id @default(cuid())
+  matchId         String
+  teamId          String
+  playerProfileId String
+  ratingBefore    Int
+  createdAt       DateTime @default(now())
+
+  match         Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  team          Team          @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, playerProfileId])
+  @@index([teamId])
+}
+
+model RatingHistory {
+  id              String   @id @default(cuid())
+  playerProfileId String
+  matchId         String
+  ratingBefore    Int
+  ratingAfter     Int
+  delta           Int
+  createdAt       DateTime @default(now())
+
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  match         Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([playerProfileId, matchId])
+  @@index([playerProfileId, createdAt])
+  @@index([matchId])
+}
+
+model XpRule {
+  id             String            @id @default(cuid())
+  organizationId String
+  type           XpTransactionType
+  amount         Int
+  active         Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, type])
+}
+
+model XpTransaction {
+  id              String            @id @default(cuid())
+  playerProfileId String
+  type            XpTransactionType
+  amount          Int
+  idempotencyKey  String            @unique
+  eventId         String?
+  matchId         String?
+  voteResultId    String?
+  achievementId   String?
+  createdAt       DateTime          @default(now())
+
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  event         Event?        @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  match         Match?        @relation(fields: [matchId], references: [id], onDelete: SetNull)
+  voteResult    VoteResult?   @relation(fields: [voteResultId], references: [id], onDelete: SetNull)
+  achievement   Achievement?  @relation(fields: [achievementId], references: [id], onDelete: SetNull)
+
+  @@index([playerProfileId, createdAt])
+  @@index([eventId])
+  @@index([matchId])
+}
+
+model LevelConfig {
+  id             String   @id @default(cuid())
+  organizationId String
+  level          Int
+  name           String
+  minXp          Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, level])
+  @@unique([organizationId, minXp])
+}
+
+model VoteSession {
+  id          String            @id @default(cuid())
+  eventId     String
+  matchId     String?
+  scope       VoteScope
+  status      VoteSessionStatus @default(OPEN)
+  opensAt     DateTime          @default(now())
+  closesAt    DateTime?
+  finalizedAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  event   Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  match   Match?       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  choices VoteChoice[]
+  results VoteResult[]
+
+  @@index([eventId, status])
+  @@index([matchId])
+}
+
+model VoteChoice {
+  id               String       @id @default(cuid())
+  voteSessionId    String
+  category         VoteCategory
+  voterProfileId   String
+  nomineeProfileId String
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  voteSession VoteSession   @relation(fields: [voteSessionId], references: [id], onDelete: Cascade)
+  voter       PlayerProfile @relation("VoteVoter", fields: [voterProfileId], references: [id], onDelete: Cascade)
+  nominee     PlayerProfile @relation("VoteNominee", fields: [nomineeProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([voteSessionId, category, voterProfileId])
+  @@index([voteSessionId, category, nomineeProfileId])
+}
+
+model VoteResult {
+  id              String       @id @default(cuid())
+  voteSessionId   String
+  category        VoteCategory
+  winnerProfileId String?
+  votesCount      Int          @default(0)
+  finalizedAt     DateTime     @default(now())
+
+  voteSession    VoteSession       @relation(fields: [voteSessionId], references: [id], onDelete: Cascade)
+  winner         PlayerProfile?    @relation("VoteWinner", fields: [winnerProfileId], references: [id], onDelete: SetNull)
+  xpTransactions XpTransaction[]
+
+  @@unique([voteSessionId, category])
+  @@index([winnerProfileId])
+}
+
+model PlayerAttributes {
+  id              String   @id @default(cuid())
+  playerProfileId String   @unique
+  offense         Int      @default(50)
+  defense         Int      @default(50)
+  teamwork        Int      @default(50)
+  impact          Int      @default(50)
+  algorithmVersion String  @default("v1")
+  computedAt      DateTime @default(now())
+
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+}
+
+model Achievement {
+  id          String   @id @default(cuid())
+  groupId     String?
+  code        String
+  name        String
+  description String
+  icon        String
+  xpReward    Int      @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  group               Group?                @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  playerAchievements  PlayerAchievement[]
+  xpTransactions      XpTransaction[]
+
+  @@unique([groupId, code])
+}
+
+model PlayerAchievement {
+  id              String   @id @default(cuid())
+  playerProfileId String
+  achievementId   String
+  eventId         String?
+  matchId         String?
+  unlockedAt      DateTime @default(now())
+
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  achievement   Achievement   @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([playerProfileId, achievementId])
+  @@index([achievementId])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh     String
+  auth       String
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id             String      @id @default(cuid())
+  organizationId String
+  eventId        String?
+  matchId        String?
+  actorUserId    String?
+  action         AuditAction
+  entityType     String
+  entityId       String
+  metadata       Json
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event        Event?       @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  match        Match?       @relation(fields: [matchId], references: [id], onDelete: SetNull)
+  actor        User?        @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([eventId])
+  @@index([matchId])
+}
