@@ -130,6 +130,9 @@ export function ProfileForm({
 
       const response = await fetch("/api/profile", {
         method: "POST",
+        headers: {
+          Accept: "application/json"
+        },
         body: formData
       });
 
@@ -138,9 +141,17 @@ export function ProfileForm({
         return;
       }
 
-      window.location.assign(response.url || "/app/profile");
-    } catch {
-      setFormError("Nie udalo sie zapisac profilu.");
+      const body = await response.json().catch(() => null);
+      const redirectTo =
+        body && typeof body.redirectTo === "string" ? body.redirectTo : "/app/profile";
+
+      window.location.assign(redirectTo);
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? `Nie udalo sie zapisac profilu: ${error.message}`
+          : "Nie udalo sie zapisac profilu."
+      );
     } finally {
       setIsSaving(false);
     }

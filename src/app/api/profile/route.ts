@@ -29,18 +29,36 @@ const profileSchema = z.object({
 const maxAvatarSize = 8 * 1024 * 1024;
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-function redirectToProfile(request: Request, params: Record<string, string>) {
+function getProfileUrl(request: Request, params: Record<string, string>) {
   const url = new URL("/app/profile", request.url);
 
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
 
-  return NextResponse.redirect(url, 303);
+  return url;
 }
 
-function redirectWithError(request: Request, error: string) {
-  return redirectToProfile(request, { edit: "1", error });
+function shouldReturnJson(request: Request) {
+  return request.headers.get("accept")?.includes("application/json") ?? false;
+}
+
+function profileSuccess(request: Request) {
+  const redirectTo = getProfileUrl(request, {}).pathname;
+
+  if (shouldReturnJson(request)) {
+    return NextResponse.json({ ok: true, redirectTo });
+  }
+
+  return NextResponse.redirect(getProfileUrl(request, {}), 303);
+}
+
+function profileError(request: Request, error: string, status = 400) {
+  if (shouldReturnJson(request)) {
+    return NextResponse.json({ error }, { status });
+  }
+
+  return NextResponse.redirect(getProfileUrl(request, { edit: "1", error }), 303);
 }
 
 export async function POST(request: Request) {
@@ -50,18 +68,20 @@ export async function POST(request: Request) {
   try {
     formData = await request.formData();
   } catch {
-    return redirectWithError(
+    return profileError(
       request,
-      "Nie udalo sie odczytac zdjecia. Sprobuj mniejszy plik JPG, PNG albo WEBP do 8 MB."
+      "Nie udalo sie odczytac zdjecia. Sprobuj mniejszy plik JPG, PNG albo WEBP do 8 MB.",
+      400
     );
   }
 
   const parsedResult = profileSchema.safeParse(Object.fromEntries(formData));
 
   if (!parsedResult.success) {
-    return redirectWithError(
+    return profileError(
       request,
-      parsedResult.error.issues[0]?.message ?? "Niepoprawne dane profilu."
+      parsedResult.error.issues[0]?.message ?? "Niepoprawne dane profilu.",
+      400
     );
   }
 
@@ -81,16 +101,16 @@ export async function POST(request: Request) {
   });
 
   if (displayNameTaken) {
-    return redirectWithError(request, "Ta nazwa na karcie jest juz zajeta w tej grupie.");
+    return profileError(request, "Ta nazwa na karcie jest juz zajeta w tej grupie.", 409);
   }
 
   if (avatarFile instanceof File && avatarFile.size > 0) {
     if (!imageTypes.has(avatarFile.type)) {
-      return redirectWithError(request, "Zdjecie musi byc w formacie JPG, PNG albo WEBP.");
+      return profileError(request, "Zdjecie musi byc w formacie JPG, PNG albo WEBP.", 400);
     }
 
     if (avatarFile.size > maxAvatarSize) {
-      return redirectWithError(request, "Zdjecie moze miec maksymalnie 8 MB.");
+      return profileError(request, "Zdjecie moze miec maksymalnie 8 MB.", 413);
     }
 
     const bytes = Buffer.from(await avatarFile.arrayBuffer());
@@ -108,7 +128,11 @@ export async function POST(request: Request) {
         .webp({ quality: 82 })
         .toBuffer();
     } catch {
-      return redirectWithError(request, "Nie udalo sie przetworzyc zdjecia. Wybierz inny plik JPG, PNG albo WEBP.");
+      return profileError(
+        request,
+        "Nie udalo sie przetworzyc zdjecia. Wybierz inny plik JPG, PNG albo WEBP.",
+        400
+      );
     }
 
     try {
@@ -116,9 +140,10 @@ export async function POST(request: Request) {
       await writeFile(path.join(uploadDir, fileName), optimizedAvatar);
     } catch (error) {
       console.error("Failed to save profile avatar", error);
-      return redirectWithError(
+      return profileError(
         request,
-        "Nie udalo sie zapisac zdjecia na serwerze. Sprawdz konfiguracje katalogu uploadow."
+        "Nie udalo sie zapisac zdjecia na serwerze. Sprawdz konfiguracje katalogu uploadow.",
+        500
       );
     }
 
@@ -147,9 +172,10 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("Failed to update player profile", error);
-    return redirectWithError(
+    return profileError(
       request,
-      "Nie udalo sie zapisac profilu w bazie. Sprawdz migracje na serwerze."
+      "Nie udalo sie zapisac profilu w bazie. Sprawdz migracje na serwerze.",
+      500
     );
   }
 
@@ -157,5 +183,5 @@ export async function POST(request: Request) {
   revalidatePath("/app/players");
   revalidatePath(`/app/players/${profile.id}`);
 
-  return redirectToProfile(request, {});
+  return profileSuccess(request);
 }
