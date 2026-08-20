@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { BottomNav } from "@/components/app-shell/bottom-nav";
 import { setAttendanceAction } from "@/features/attendance/actions";
 import { requireCurrentPlayerContext } from "@/features/app/current-context";
+import { GameTabSwipe } from "@/features/events/game-tab-swipe";
 import { getCanManageGroup } from "@/features/app/roles";
 import { finishEventAction } from "@/features/events/actions";
 import { ScoreboardPanel } from "@/features/scoreboard/scoreboard-panel";
@@ -475,29 +476,29 @@ export default async function EventPage({
         </GameTab>
       </nav>
 
-      {selectedTab === "info" ? (
-        <>
-          {organizerPanel}
-          {attendancePanel}
-          {playersList}
-        </>
-      ) : null}
+      <GameTabSwipe eventId={event.id} selectedTab={selectedTab}>
+        {selectedTab === "info" ? (
+          <>
+            {organizerPanel}
+            {attendancePanel}
+            {playersList}
+          </>
+        ) : null}
 
-      {selectedTab === "lineups" ? (
-        lineupsPanel
-      ) : null}
+        {selectedTab === "lineups" ? lineupsPanel : null}
 
-      {selectedTab === "scoreboard" ? (
-        <ScoreboardPanel
-          eventId={event.id}
-          match={scoreboardMatch}
-          matches={matchOptions}
-          canManage={canManage}
-          canStart={hasMainTeams}
-        />
-      ) : null}
+        {selectedTab === "scoreboard" ? (
+          <ScoreboardPanel
+            eventId={event.id}
+            match={scoreboardMatch}
+            matches={matchOptions}
+            canManage={canManage}
+            canStart={hasMainTeams}
+          />
+        ) : null}
 
-      {selectedTab === "ratings" ? ratingsPanel : null}
+        {selectedTab === "ratings" ? ratingsPanel : null}
+      </GameTabSwipe>
 
       <BottomNav active="GAMES" />
     </main>

@@ -26,3 +26,37 @@ textarea,
 select {
   font: inherit;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-screen-transition {
+    animation: app-screen-enter 180ms ease-out both;
+  }
+
+  .app-tab-transition {
+    animation: app-tab-enter 160ms ease-out both;
+  }
+}
+
+@keyframes app-screen-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes app-tab-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
