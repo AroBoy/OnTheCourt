@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { BottomNav } from "@/components/app-shell/bottom-nav";
+import { HelpHint } from "@/components/help/help-hint";
 import { setAttendanceAction } from "@/features/attendance/actions";
 import { requireCurrentPlayerContext } from "@/features/app/current-context";
 import { GameTabSwipe } from "@/features/events/game-tab-swipe";
@@ -213,31 +214,39 @@ export default async function EventPage({
       {event.status === "FINISHED" ? (
         <p className="mt-3 text-sm text-slate-300">Gra jest zakonczona, zapisy sa zamkniete.</p>
       ) : (
-        <form action={setAttendanceAction} className="mt-4 grid grid-cols-2 gap-3">
-          <input type="hidden" name="eventId" value={event.id} />
-          <button
-            name="status"
-            value="GOING"
-            className={
-              myAttendance?.registeredStatus === "GOING"
-                ? "rounded-md bg-court-green px-4 py-3 font-bold text-black"
-                : "rounded-md border border-court-green/50 px-4 py-3 font-bold text-court-green"
-            }
-          >
-            GRAM
-          </button>
-          <button
-            name="status"
-            value="NOT_GOING"
-            className={
-              myAttendance?.registeredStatus === "NOT_GOING"
-                ? "rounded-md bg-slate-200 px-4 py-3 font-bold text-black"
-                : "rounded-md border border-white/15 px-4 py-3 font-bold"
-            }
-          >
-            NIE GRAM
-          </button>
-        </form>
+        <>
+          <form action={setAttendanceAction} className="mt-4 grid grid-cols-2 gap-3">
+            <input type="hidden" name="eventId" value={event.id} />
+            <button
+              name="status"
+              value="GOING"
+              className={
+                myAttendance?.registeredStatus === "GOING"
+                  ? "rounded-md bg-court-green px-4 py-3 font-bold text-black"
+                  : "rounded-md border border-court-green/50 px-4 py-3 font-bold text-court-green"
+              }
+            >
+              GRAM
+            </button>
+            <button
+              name="status"
+              value="NOT_GOING"
+              className={
+                myAttendance?.registeredStatus === "NOT_GOING"
+                  ? "rounded-md bg-slate-200 px-4 py-3 font-bold text-black"
+                  : "rounded-md border border-white/15 px-4 py-3 font-bold"
+              }
+            >
+              NIE GRAM
+            </button>
+          </form>
+          <div className="mt-3">
+            <HelpHint title="Co oznacza status?">
+              GRAM oznacza, ze liczysz sie do listy zawodnikow i skladow. NIE GRAM pomaga grupie wiedziec, ze nie
+              trzeba na Ciebie czekac. Bez wyboru zostaje UNKNOWN.
+            </HelpHint>
+          </div>
+        </>
       )}
     </section>
   );
@@ -256,14 +265,41 @@ export default async function EventPage({
   );
   const organizerPanel =
     canManage && event.status !== "FINISHED" && event.status !== "CANCELLED" ? (
-      <section className="mt-5 rounded-lg border border-court-orange/30 bg-court-orange/10 p-4">
-        <p className="text-sm font-bold text-orange-100">Panel organizatora</p>
-        <p className="mt-1 text-sm text-slate-300">
-          Po zakonczeniu gry uczestnicy beda mogli oceniac zawodnikow.
-        </p>
-        <form action={finishEventAction} className="mt-4">
+      <section className="mt-5 rounded-lg border border-[color:var(--team-accent)]/30 bg-black/30 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase text-[var(--team-accent)]">Panel organizatora</p>
+            <h2 className="mt-1 text-xl font-black">{getOrganizerStep(event.status)}</h2>
+          </div>
+          <span className="rounded-full border border-white/10 bg-white/10 px-3 py-1 text-xs font-black uppercase text-slate-200">
+            {formatEventStatus(event.status)}
+          </span>
+        </div>
+        <div className="mt-4 grid gap-2 text-sm text-slate-300">
+          <AdminFlowItem active={event.status === "OPEN" || event.status === "CLOSED"}>
+            Zapisy i potwierdzeni gracze
+          </AdminFlowItem>
+          <AdminFlowItem active={event.status === "OPEN" || event.status === "CLOSED"}>
+            Sklady: propozycja MMR + reczne transfery
+          </AdminFlowItem>
+          <AdminFlowItem active={event.status === "PLAYING"}>
+            Tablica: punkty, kwarty, zegar
+          </AdminFlowItem>
+          <AdminFlowItem active={false}>
+            Po meczu: oceny, XP i MMR
+          </AdminFlowItem>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <Link href={`/app/games/${event.id}?tab=lineups`} className="rounded-md border border-white/15 px-4 py-3 text-center font-bold">
+            Przejdz do skladow
+          </Link>
+          <Link href={`/app/games/${event.id}?tab=scoreboard`} className="rounded-md border border-white/15 px-4 py-3 text-center font-bold">
+            Otworz tablice
+          </Link>
+        </div>
+        <form action={finishEventAction} className="mt-3">
           <input type="hidden" name="eventId" value={event.id} />
-          <button className="w-full rounded-md bg-court-orange px-4 py-3 font-bold text-black">
+          <button className="w-full rounded-md bg-[var(--team-accent)] px-4 py-3 font-bold text-[var(--team-accent-text)]">
             Zakoncz gre i otworz oceny
           </button>
         </form>
@@ -329,6 +365,12 @@ export default async function EventPage({
             <p className="rounded-md bg-white/10 px-3 py-2 text-sm font-bold">
               {myVotes.length}/{voteCategories.length}
             </p>
+          </div>
+          <div className="mt-3">
+            <HelpHint title="Jak dziala glosowanie?">
+              Glosy sa tajne. Za oddanie glosu w kazdej kategorii dostajesz +1 XP. Jesli kilka osob ma najwiecej
+              glosow w kategorii, kazda z nich dostaje nagrode.
+            </HelpHint>
           </div>
 
           {voteSession?.status === "FINALIZED" ? (
@@ -436,7 +478,9 @@ export default async function EventPage({
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-md px-4 pb-24 pt-5 sm:max-w-2xl sm:px-5 lg:max-w-6xl lg:px-6">
-      <p className="text-xs font-bold uppercase text-court-orange">{event.status}</p>
+      <p className="inline-flex rounded-full border border-[color:var(--team-accent)]/40 bg-[var(--team-soft-accent)] px-3 py-1 text-xs font-black uppercase text-[var(--team-accent)]">
+        {formatEventStatus(event.status)}
+      </p>
       <h1 className="mt-1 text-3xl font-black">{event.title}</h1>
       <p className="mt-2 text-slate-300">{event.location}</p>
 
@@ -515,6 +559,56 @@ function formatAttendanceStatus(status?: "GOING" | "NOT_GOING" | "WAITLIST" | "U
   }
 
   return "UNKNOWN";
+}
+
+function formatEventStatus(status: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | "CANCELLED") {
+  if (status === "OPEN") {
+    return "Zapisy otwarte";
+  }
+
+  if (status === "CLOSED") {
+    return "Zapisy zamkniete";
+  }
+
+  if (status === "PLAYING") {
+    return "Gra trwa";
+  }
+
+  if (status === "FINISHED") {
+    return "Po grze";
+  }
+
+  return "Anulowana";
+}
+
+function getOrganizerStep(status: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | "CANCELLED") {
+  if (status === "PLAYING") {
+    return "Prowadz tablice";
+  }
+
+  if (status === "OPEN" || status === "CLOSED") {
+    return "Przygotuj gre";
+  }
+
+  if (status === "FINISHED") {
+    return "Rozlicz oceny";
+  }
+
+  return "Gra anulowana";
+}
+
+function AdminFlowItem({ active, children }: { active: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={
+        active
+          ? "rounded-md border border-[color:var(--team-accent)]/40 bg-[var(--team-soft-accent)] px-3 py-2 font-bold text-white"
+          : "rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-slate-400"
+      }
+    >
+      {children}
+    </div>
+  );
 }
 
 function formatWinnersLabel(winners: Array<{ name: string; count: number }>) {

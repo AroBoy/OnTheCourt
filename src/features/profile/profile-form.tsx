@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { nbaTeamThemes, resolveFavoriteTeamName } from "@/domain/teams/nba-team-themes";
 
 const maxAvatarSize = 8 * 1024 * 1024;
 const cropSize = 224;
@@ -47,6 +48,9 @@ export function ProfileForm({
   const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [isSaving, setIsSaving] = useState(false);
+  const selectedFavoriteTeam = resolveFavoriteTeamName(favoriteTeam);
+  const hasCustomFavoriteTeam =
+    selectedFavoriteTeam !== "" && !nbaTeamThemes.some((team) => team.name === selectedFavoriteTeam);
 
   useEffect(() => {
     return () => {
@@ -199,7 +203,7 @@ export function ProfileForm({
             setSelectedFileName(file.name);
             setPreviewUrl(URL.createObjectURL(file));
           }}
-          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-sm text-white file:mr-3 file:rounded-md file:border-0 file:bg-court-orange file:px-3 file:py-2 file:font-bold file:text-black"
+          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-sm text-white file:mr-3 file:rounded-md file:border-0 file:bg-[var(--team-accent)] file:px-3 file:py-2 file:font-bold file:text-[var(--team-accent-text)]"
         />
         {fileError ? <span className="mt-2 block text-sm text-red-200">{fileError}</span> : null}
       </label>
@@ -274,7 +278,7 @@ export function ProfileForm({
                 setZoom(nextZoom);
                 setOffset((current) => clampOffset(current, nextZoom));
               }}
-              className="mt-2 w-full accent-court-orange"
+              className="mt-2 w-full accent-[var(--team-accent)]"
             />
           </label>
         </div>
@@ -286,7 +290,7 @@ export function ProfileForm({
           name="displayName"
           defaultValue={displayName}
           required
-          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
         />
       </label>
 
@@ -299,7 +303,7 @@ export function ProfileForm({
             min="0"
             max="999"
             defaultValue={jerseyNumber ?? ""}
-            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
           />
         </label>
 
@@ -308,7 +312,7 @@ export function ProfileForm({
           <select
             name="preferredPosition"
             defaultValue={preferredPosition ?? ""}
-            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
           >
             <option value="">--</option>
             {positions.map((position) => (
@@ -330,7 +334,7 @@ export function ProfileForm({
             max="230"
             defaultValue={heightCm ?? ""}
             placeholder="cm"
-            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
           />
         </label>
 
@@ -342,7 +346,7 @@ export function ProfileForm({
             min="12"
             max="90"
             defaultValue={age ?? ""}
-            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
           />
         </label>
       </div>
@@ -353,7 +357,7 @@ export function ProfileForm({
           name="city"
           defaultValue={city ?? ""}
           placeholder="np. Marklowice"
-          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
         />
       </label>
 
@@ -363,25 +367,32 @@ export function ProfileForm({
           name="favoritePlayer"
           defaultValue={favoritePlayer ?? ""}
           placeholder="np. Shaquille O'Neal"
-          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
         />
       </label>
 
       <label className="block">
         <span className="text-sm text-slate-300">Ulubiony zespol</span>
-        <input
+        <select
           name="favoriteTeam"
-          defaultValue={favoriteTeam ?? ""}
-          placeholder="np. Los Angeles Lakers"
-          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
-        />
+          defaultValue={selectedFavoriteTeam}
+          className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
+        >
+          <option value="">--</option>
+          {hasCustomFavoriteTeam ? <option value={selectedFavoriteTeam}>{selectedFavoriteTeam}</option> : null}
+          {nbaTeamThemes.map((team) => (
+            <option key={team.code} value={team.name}>
+              {team.name}
+            </option>
+          ))}
+        </select>
       </label>
 
       {formError ? <div className="rounded-md border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm text-red-100">{formError}</div> : null}
 
       <button
         disabled={fileError != null || isSaving}
-        className="w-full rounded-md bg-court-orange px-4 py-3 font-bold text-black disabled:opacity-50"
+        className="w-full rounded-md bg-[var(--team-accent)] px-4 py-3 font-bold text-[var(--team-accent-text)] disabled:opacity-50"
       >
         {isSaving ? "Zapisywanie..." : "Zapisz profil"}
       </button>

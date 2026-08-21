@@ -1,6 +1,6 @@
 import { BottomNav } from "@/components/app-shell/bottom-nav";
+import { HelpHint } from "@/components/help/help-hint";
 import { prisma } from "@/db/prisma";
-import { calculateLevel } from "@/domain/xp/calculate-level";
 import { setAttendanceAction } from "@/features/attendance/actions";
 import { switchGroupAction } from "@/features/app/group-actions";
 import { getCanManageGroup } from "@/features/app/roles";
@@ -9,7 +9,7 @@ import { getDashboardData } from "@/features/dashboard/queries";
 
 export default async function AppDashboardPage() {
   const { user, profile, group, organization } = await requireCurrentPlayerContext();
-  const [{ nextEvent, levelConfigs, topPlayers, myAttendance }, userGroups, canManage] = await Promise.all([
+  const [{ nextEvent, myAttendance }, userGroups, canManage] = await Promise.all([
     getDashboardData(group.id, profile.id, organization.id),
     prisma.playerProfile.findMany({
       where: { userId: user.id },
@@ -24,7 +24,6 @@ export default async function AppDashboardPage() {
     }),
     getCanManageGroup(user.id, group.id)
   ]);
-  const level = calculateLevel(profile.totalXp, levelConfigs);
   const goingCount =
     nextEvent?.attendance.filter((attendance) => attendance.registeredStatus === "GOING").length ?? 0;
   const startsAt = nextEvent?.startsAt
@@ -40,6 +39,11 @@ export default async function AppDashboardPage() {
         minute: "2-digit"
       }).format(nextEvent.registrationDeadline)
     : null;
+  const profileReady = isProfileReady(profile);
+  const attendanceReady =
+    myAttendance?.registeredStatus === "GOING" || myAttendance?.registeredStatus === "NOT_GOING";
+  const hasProgress = profile.totalXp > 0 || profile.currentMmr !== 1000;
+  const showPlayerGuide = !profileReady || !attendanceReady || !hasProgress;
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-md px-4 pb-24 pt-5">
@@ -54,6 +58,37 @@ export default async function AppDashboardPage() {
           OTC
         </div>
       </header>
+
+      {showPlayerGuide ? (
+        <section className="mt-5 rounded-lg border border-[color:var(--team-accent)]/30 bg-black/30 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase text-[var(--team-accent)]">Twoj start</p>
+              <h2 className="mt-1 text-xl font-black">3 kroki do gry</h2>
+            </div>
+            <a href="/app/help" className="rounded-md border border-white/15 px-3 py-2 text-xs font-black">
+              Pomoc
+            </a>
+          </div>
+          <div className="mt-4 space-y-2">
+            <StartStep done={profileReady}>Uzupelnij karte zawodnika</StartStep>
+            <StartStep done={attendanceReady}>Ustaw status przy najblizszej grze</StartStep>
+            <StartStep done={hasProgress}>Zdobadz pierwsze XP po meczu</StartStep>
+          </div>
+          <div className="mt-3">
+            <HelpHint title="Co mam zrobic najpierw?">
+              Najpierw uzupelnij profil, potem przy najblizszej grze kliknij GRAM albo NIE GRAM. Oceny i XP pojawia
+              sie dopiero po zakonczonej grze.
+            </HelpHint>
+          </div>
+        </section>
+      ) : (
+        <div className="mt-5">
+          <a href="/app/help" className="inline-flex rounded-md border border-white/15 px-3 py-2 text-xs font-black text-slate-200">
+            Jak to dziala?
+          </a>
+        </div>
+      )}
 
       {userGroups.length > 1 ? (
         <section className="mt-5 rounded-lg border border-white/10 bg-white/[0.04] p-4">
@@ -81,15 +116,42 @@ export default async function AppDashboardPage() {
         </section>
       ) : null}
 
+      {canManage ? (
+        <section className="mt-5 rounded-lg border border-white/10 bg-white/[0.04] p-4">
+          <p className="text-xs font-bold uppercase text-slate-400">Panel admina</p>
+          <h2 className="mt-1 text-xl font-black">{getAdminNextStep(nextEvent?.status)}</h2>
+          <p className="mt-1 text-sm text-slate-400">
+            {nextEvent ? getAdminNextStepHelper(nextEvent.status) : "Zacznij od dodania gry albo wyslania linku do grupy."}
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <a href="/app/admin/events/new" className="rounded-md bg-[var(--team-accent)] px-3 py-3 text-center text-sm font-bold text-[var(--team-accent-text)]">
+              Nowa gra
+            </a>
+            <a href="/app/admin/groups/new" className="rounded-md border border-white/15 px-3 py-3 text-center text-sm font-bold">
+              Nowa grupa
+            </a>
+            <a href="/app/admin/invites" className="rounded-md border border-white/15 px-3 py-3 text-center text-sm font-bold">
+              Zaproszenia
+            </a>
+            <a href="/app/admin/group" className="rounded-md border border-white/15 px-3 py-3 text-center text-sm font-bold">
+              Role w grupie
+            </a>
+          </div>
+        </section>
+      ) : null}
+
       {nextEvent ? (
-        <section className="mt-6 rounded-lg border border-court-orange/40 bg-black/30 p-5">
+        <section className="mt-6 rounded-lg border border-[color:var(--team-accent)]/40 bg-black/30 p-5">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-wide text-slate-300">Next game</p>
               <h2 className="mt-1 text-3xl font-black uppercase">{startsAt}</h2>
               <p className="mt-1 text-slate-300">{nextEvent.location}</p>
+              <p className="mt-2 inline-flex rounded-full border border-white/10 bg-white/10 px-3 py-1 text-xs font-black uppercase text-slate-200">
+                {formatEventStatus(nextEvent.status)}
+              </p>
             </div>
-            <div className="rounded-md bg-court-orange px-3 py-2 text-right text-black">
+            <div className="rounded-md bg-[var(--team-accent)] px-3 py-2 text-right text-[var(--team-accent-text)]">
               <p className="text-xs font-bold uppercase">Gracze</p>
               <p className="text-xl font-black">
                 {goingCount}/{nextEvent.maxPlayers}
@@ -147,46 +209,15 @@ export default async function AppDashboardPage() {
           <p className="text-sm font-semibold uppercase tracking-wide text-slate-300">Next game</p>
           <h2 className="mt-2 text-2xl font-black">Brak nadchodzacego grania</h2>
           {canManage ? (
-            <a href="/app/admin/events/new" className="mt-4 inline-block rounded-md bg-court-orange px-4 py-3 font-bold text-black">
+            <a href="/app/admin/events/new" className="mt-4 inline-block rounded-md bg-[var(--team-accent)] px-4 py-3 font-bold text-[var(--team-accent-text)]">
               Dodaj gre
             </a>
           ) : null}
         </section>
       )}
 
-      <section className="mt-5 grid grid-cols-2 gap-3">
-        <Metric label="LVL" value={`${level.level}`} helper={level.name} />
-        <Metric label="MMR" value={`${profile.currentMmr}`} />
-        <Metric label="XP" value={`${profile.totalXp}`} />
-        <Metric label="FORM" value="--" helper="soon" />
-      </section>
-
-      <section className="mt-5 rounded-lg border border-white/10 bg-white/[0.04] p-4">
-        <p className="text-xs font-bold uppercase text-slate-400">Top MMR</p>
-        <div className="mt-3 space-y-2">
-          {topPlayers.map((player, index) => (
-            <div key={player.id} className="flex items-center justify-between text-sm">
-              <span>
-                {index + 1}. {player.displayName}
-              </span>
-              <span className="font-bold text-court-orange">{player.currentMmr}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
       <BottomNav active="HOME" />
     </main>
-  );
-}
-
-function Metric({ label, value, helper }: { label: string; value: string; helper?: string }) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-white/[0.04] p-4">
-      <p className="text-xs font-bold uppercase text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-black">{value}</p>
-      {helper ? <p className="mt-1 text-xs text-slate-400">{helper}</p> : null}
-    </div>
   );
 }
 
@@ -200,4 +231,89 @@ function formatAttendanceStatus(status?: "GOING" | "NOT_GOING" | "WAITLIST" | "U
   }
 
   return "UNKNOWN";
+}
+
+function StartStep({ done, children }: { done: boolean; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 rounded-md border border-white/10 bg-white/[0.04] px-3 py-3">
+      <span
+        className={
+          done
+            ? "rounded-full bg-court-green px-2 py-1 text-[10px] font-black text-black"
+            : "rounded-full border border-white/15 px-2 py-1 text-[10px] font-black text-slate-300"
+        }
+      >
+        {done ? "OK" : "TODO"}
+      </span>
+      <p className="text-sm font-bold text-slate-100">{children}</p>
+    </div>
+  );
+}
+
+function isProfileReady(profile: {
+  jerseyNumber: number | null;
+  preferredPosition: unknown;
+  favoriteTeam: string | null;
+}) {
+  return profile.jerseyNumber != null && Boolean(profile.preferredPosition) && Boolean(profile.favoriteTeam);
+}
+
+function formatEventStatus(status?: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | "CANCELLED") {
+  if (status === "OPEN") {
+    return "Zapisy otwarte";
+  }
+
+  if (status === "CLOSED") {
+    return "Zapisy zamkniete";
+  }
+
+  if (status === "PLAYING") {
+    return "Gra trwa";
+  }
+
+  if (status === "FINISHED") {
+    return "Po grze";
+  }
+
+  if (status === "CANCELLED") {
+    return "Anulowana";
+  }
+
+  return "Brak statusu";
+}
+
+function getAdminNextStep(status?: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | "CANCELLED") {
+  if (!status) {
+    return "Przygotuj pierwsza gre";
+  }
+
+  if (status === "OPEN") {
+    return "Przed gra: zapisy i sklady";
+  }
+
+  if (status === "PLAYING") {
+    return "W trakcie: tablica";
+  }
+
+  if (status === "FINISHED") {
+    return "Po grze: oceny i nagrody";
+  }
+
+  return "Sprawdz status gry";
+}
+
+function getAdminNextStepHelper(status: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | "CANCELLED") {
+  if (status === "OPEN") {
+    return "Zbieraj deklaracje GRAM/NIE GRAM, potem zaproponuj sklady i ewentualnie zrob transfery.";
+  }
+
+  if (status === "PLAYING") {
+    return "Najwazniejsza jest tablica: punkty, kwarty i zakonczenie meczu.";
+  }
+
+  if (status === "FINISHED") {
+    return "Otworz lub zamknij oceny, a system rozliczy XP i bonusy MMR.";
+  }
+
+  return "Wejdz w gre i wybierz kolejna akcje organizatora.";
 }

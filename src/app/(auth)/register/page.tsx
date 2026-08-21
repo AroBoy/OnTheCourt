@@ -1,13 +1,22 @@
 import Link from "next/link";
 import { registerAction } from "@/lib/auth/actions";
 
-export default function RegisterPage() {
+export default async function RegisterPage({
+  searchParams
+}: {
+  searchParams?: Promise<{ inviteToken?: string }>;
+}) {
+  const params = await searchParams;
+
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-8">
       <section className="rounded-lg border border-white/10 bg-white/[0.04] p-5 shadow-2xl">
         <p className="text-sm font-semibold uppercase tracking-wide text-court-orange">On The Court</p>
         <h1 className="mt-3 text-3xl font-bold">Nowe konto</h1>
         <form action={registerAction} className="mt-6 space-y-4">
+          {params?.inviteToken ? (
+            <input type="hidden" name="inviteToken" value={params.inviteToken} />
+          ) : null}
           <label className="block">
             <span className="text-sm text-slate-300">Imie lub ksywa</span>
             <input
@@ -41,7 +50,10 @@ export default function RegisterPage() {
         </form>
         <p className="mt-5 text-sm text-slate-300">
           Masz juz konto?{" "}
-          <Link href="/login" className="font-semibold text-court-blue">
+          <Link
+            href={params?.inviteToken ? `/login?inviteToken=${encodeURIComponent(params.inviteToken)}` : "/login"}
+            className="font-semibold text-court-blue"
+          >
             Zaloguj sie
           </Link>
         </p>

@@ -4,7 +4,7 @@ import { loginAction } from "@/lib/auth/actions";
 export default async function LoginPage({
   searchParams
 }: {
-  searchParams?: Promise<{ error?: string }>;
+  searchParams?: Promise<{ error?: string; inviteToken?: string }>;
 }) {
   const params = await searchParams;
   const hasInvalidCredentials = params?.error === "invalid-credentials";
@@ -20,6 +20,9 @@ export default async function LoginPage({
           </div>
         ) : null}
         <form action={loginAction} className="mt-6 space-y-4">
+          {params?.inviteToken ? (
+            <input type="hidden" name="inviteToken" value={params.inviteToken} />
+          ) : null}
           <label className="block">
             <span className="text-sm text-slate-300">Email</span>
             <input
@@ -44,7 +47,10 @@ export default async function LoginPage({
         </form>
         <p className="mt-5 text-sm text-slate-300">
           Nie masz konta?{" "}
-          <Link href="/register" className="font-semibold text-court-blue">
+          <Link
+            href={params?.inviteToken ? `/register?inviteToken=${encodeURIComponent(params.inviteToken)}` : "/register"}
+            className="font-semibold text-court-blue"
+          >
             Zarejestruj sie
           </Link>
         </p>
