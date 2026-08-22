@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
+import { Pencil, RotateCw, X } from "lucide-react";
 import type { PlayerAttributes, PlayerProfile, PositionCode } from "@prisma/client";
 import type { LevelDefinition } from "@/domain/xp/calculate-level";
 import { getTeamThemeByFavoriteTeam, type TeamTheme } from "@/domain/teams/nba-team-themes";
@@ -29,11 +31,15 @@ const roleHints: Record<PositionCode, string> = {
 export function PlayerCard({
   profile,
   level,
-  compact = false
+  compact = false,
+  editHref,
+  isEditing = false
 }: {
   profile: PlayerCardProfile;
   level: LevelDefinition;
   compact?: boolean;
+  editHref?: string;
+  isEditing?: boolean;
 }) {
   const [isFlipped, setIsFlipped] = useState(false);
   const initials = profile.displayName.slice(0, 2).toUpperCase();
@@ -62,20 +68,36 @@ export function PlayerCard({
     transform: isFlipped ? "rotateY(180deg)" : "rotateY(0deg)"
   } as CSSProperties;
 
+  function toggleCard() {
+    setIsFlipped((current) => !current);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
+
+    event.preventDefault();
+    toggleCard();
+  }
+
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       aria-pressed={isFlipped}
-      onClick={() => setIsFlipped((current) => !current)}
-      className="group block w-full text-left outline-none"
+      aria-label="Obroc karte zawodnika"
+      onClick={toggleCard}
+      onKeyDown={handleKeyDown}
+      className="group block w-full cursor-pointer text-left outline-none"
       style={{ perspective: "1200px" }}
     >
       <section
-        className="relative min-h-[680px] rounded-lg transition duration-500 group-focus-visible:ring-2 group-focus-visible:ring-court-orange"
+        className="relative min-h-[calc(100svh-5.4rem)] rounded-none transition duration-500 group-focus-visible:ring-2 group-focus-visible:ring-court-orange md:min-h-[680px] md:rounded-lg"
         style={cardStyle}
       >
         <CardFace>
-          <div className="relative h-full overflow-hidden rounded-lg border border-[var(--card-accent)] bg-black shadow-2xl">
+          <div className="relative h-full overflow-hidden rounded-none border border-[var(--card-accent)] bg-black shadow-2xl md:rounded-lg">
             <ChromeFrame />
             <Hologram />
 
@@ -107,6 +129,8 @@ export function PlayerCard({
             <div className="absolute right-8 top-56 z-10 grid size-16 place-items-center rounded-full border border-[color:var(--card-accent)]/60 bg-white/95 p-2 shadow-[0_0_28px_var(--card-glow)]">
               <TeamLogo theme={theme} />
             </div>
+
+            <CardControls editHref={editHref} isEditing={isEditing} />
 
             <div className="absolute inset-x-10 top-24 z-0 h-[390px] overflow-hidden rounded-b-[42px]">
               {profile.avatarUrl ? (
@@ -152,11 +176,12 @@ export function PlayerCard({
         </CardFace>
 
         <CardFace back>
-          <div className="relative h-full overflow-hidden rounded-lg border border-[var(--card-accent)] bg-black shadow-2xl">
+          <div className="relative h-full overflow-hidden rounded-none border border-[var(--card-accent)] bg-black shadow-2xl md:rounded-lg">
             <ChromeFrame />
             <Hologram />
             <div className="absolute inset-4 rounded-md border border-[color:var(--card-accent)]/40 bg-[linear-gradient(145deg,var(--card-primary),var(--card-secondary)_52%,rgba(0,0,0,0.98))]" />
             <TeamLogoWatermark theme={theme} />
+            <CardControls editHref={editHref} isEditing={isEditing} />
 
             <div className="relative z-10 flex h-full flex-col p-5 sm:p-6">
               <div className="border-b border-[color:var(--card-accent)]/30 pb-4">
@@ -197,7 +222,36 @@ export function PlayerCard({
           </div>
         </CardFace>
       </section>
-    </button>
+    </div>
+  );
+}
+
+function CardControls({
+  editHref,
+  isEditing
+}: {
+  editHref?: string;
+  isEditing: boolean;
+}) {
+  const EditIcon = isEditing ? X : Pencil;
+
+  return (
+    <div className="absolute bottom-20 right-5 z-30 flex items-center gap-2 md:bottom-5 md:right-6">
+      <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-3 py-2 text-[10px] font-black uppercase text-white shadow-lg backdrop-blur-md">
+        <RotateCw className="size-3.5" aria-hidden="true" />
+        Obroc
+      </div>
+      {editHref ? (
+        <Link
+          href={editHref}
+          onClick={(event) => event.stopPropagation()}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[color:var(--card-accent)] bg-[var(--card-accent)] px-3 py-2 text-[10px] font-black uppercase text-[var(--card-accent-text)] shadow-lg shadow-black/40"
+        >
+          <EditIcon className="size-3.5" aria-hidden="true" />
+          {isEditing ? "Zamknij" : "Edytuj"}
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
@@ -340,7 +394,7 @@ function InfoLine({ label, value }: { label: string; value: string }) {
   return (
     <div className="mb-4">
       <p className="text-xs font-black uppercase text-[var(--card-accent)]">{label}</p>
-      <p className="mt-1 break-words text-lg font-black uppercase leading-tight text-white">{value}</p>
+      <p className="mt-1 break-words text-base font-black uppercase leading-tight text-white">{value}</p>
     </div>
   );
 }
@@ -367,7 +421,7 @@ function BackLine({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 border border-white/10 bg-black/30 px-3 py-2">
       <p className="text-[10px] font-black uppercase text-slate-400">{label}</p>
-      <p className="truncate text-sm font-bold text-white">{value}</p>
+      <p className="break-words text-[13px] font-bold leading-tight text-white">{value}</p>
     </div>
   );
 }

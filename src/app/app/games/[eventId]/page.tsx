@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { BottomNav } from "@/components/app-shell/bottom-nav";
+import { ConfirmActionButton } from "@/components/forms/confirm-action-button";
 import { HelpHint } from "@/components/help/help-hint";
 import { setAttendanceAction } from "@/features/attendance/actions";
 import { requireCurrentPlayerContext } from "@/features/app/current-context";
@@ -11,8 +12,13 @@ import { finishEventAction } from "@/features/events/actions";
 import { ScoreboardPanel } from "@/features/scoreboard/scoreboard-panel";
 import { generateEventTeamsAction } from "@/features/teams/actions";
 import { TeamRoster } from "@/features/teams/team-roster";
-import { finalizeVotingAction, submitVoteAction } from "@/features/voting/actions";
+import {
+  claimHallContributionXpAction,
+  finalizeVotingAction,
+  submitAllVotesAction
+} from "@/features/voting/actions";
 import { prisma } from "@/db/prisma";
+import { createGoogleMapsUrl } from "@/lib/maps";
 
 const voteCategories = [
   { value: "GAME_MVP", label: "MVP", helper: "Najlepszy overall.", reward: 10, mmrReward: 20 },
@@ -35,12 +41,13 @@ export default async function EventPage({
     teams?: string;
     tab?: string;
     match?: string;
+    hallPaid?: string;
   }>;
 }) {
   const { eventId } = await params;
   const paramsData = await searchParams;
   const { user, group, profile } = await requireCurrentPlayerContext();
-  const [event, canManage] = await Promise.all([
+  const [event, canManage, hallContributionXp] = await Promise.all([
     prisma.event.findFirst({
       where: {
         id: eventId,
@@ -104,10 +111,20 @@ export default async function EventPage({
           orderBy: {
             createdAt: "desc"
           }
+        },
+        gameHighlights: {
+          where: {
+            playerProfileId: profile.id
+          }
         }
       }
     }),
-    getCanManageGroup(user.id, group.id)
+    getCanManageGroup(user.id, group.id),
+    prisma.xpTransaction.findUnique({
+      where: {
+        idempotencyKey: `hall-contribution:${eventId}:${profile.id}`
+      }
+    })
   ]);
 
   if (!event) {
@@ -119,6 +136,9 @@ export default async function EventPage({
   const playedThisGame = myAttendance?.registeredStatus === "GOING";
   const nominees = going.filter((item) => item.playerProfileId !== profile.id);
   const voteSession = event.voteSessions[0];
+  const hallContributionClaimed = Boolean(hallContributionXp);
+  const locationMapsUrl = createGoogleMapsUrl(event.location);
+  const myHighlight = event.gameHighlights[0];
   const myVotes = voteSession?.choices.filter((choice) => choice.voterProfileId === profile.id) ?? [];
   const choicesByCategory = new Map(myVotes.map((choice) => [choice.category, choice]));
   const resultsByCategory = new Map(
@@ -299,9 +319,12 @@ export default async function EventPage({
         </div>
         <form action={finishEventAction} className="mt-3">
           <input type="hidden" name="eventId" value={event.id} />
-          <button className="w-full rounded-md bg-[var(--team-accent)] px-4 py-3 font-bold text-[var(--team-accent-text)]">
+          <ConfirmActionButton
+            message="Czy na pewno chcesz zakonczyc gre i przejsc do ocen?"
+            className="w-full rounded-md bg-[var(--team-accent)] px-4 py-3 font-bold text-[var(--team-accent-text)]"
+          >
             Zakoncz gre i otworz oceny
-          </button>
+          </ConfirmActionButton>
         </form>
       </section>
     ) : null;
@@ -349,9 +372,12 @@ export default async function EventPage({
           </p>
           <form action={finalizeVotingAction} className="mt-4">
             <input type="hidden" name="eventId" value={event.id} />
-            <button className="w-full rounded-md bg-amber-300 px-4 py-3 font-bold text-black">
+            <ConfirmActionButton
+              message="Czy na pewno chcesz zamknac oceny i przyznac nagrody?"
+              className="w-full rounded-md bg-amber-300 px-4 py-3 font-bold text-black"
+            >
               Zamknij oceny i przyznaj nagrody
-            </button>
+            </ConfirmActionButton>
           </form>
         </section>
       ) : null}
@@ -373,6 +399,36 @@ export default async function EventPage({
             </HelpHint>
           </div>
 
+          {playedThisGame ? (
+            <section className="mt-4 rounded-md border border-white/10 bg-black/20 p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-black">Zrzutka na hale</p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Odhacz po dorzuceniu sie do hali. Bonus: +1 XP raz na gre.
+                  </p>
+                </div>
+                <p className="rounded-md bg-white/10 px-2 py-1 text-xs font-black text-slate-200">+1 XP</p>
+              </div>
+              {hallContributionClaimed ? (
+                <div className="mt-3 flex items-center gap-2 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-3 text-sm font-bold text-green-100">
+                  <span className="grid size-5 place-items-center rounded border border-court-green bg-court-green text-xs text-black">
+                    ✓
+                  </span>
+                  Zrzutka odhaczona
+                </div>
+              ) : (
+                <form action={claimHallContributionXpAction} className="mt-3">
+                  <input type="hidden" name="eventId" value={event.id} />
+                  <button className="flex w-full items-center gap-2 rounded-md border border-white/15 px-3 py-3 text-left text-sm font-bold">
+                    <span className="grid size-5 place-items-center rounded border border-white/30 text-xs" />
+                    Odhacz zrzutke i dodaj +1 XP
+                  </button>
+                </form>
+              )}
+            </section>
+          ) : null}
+
           {voteSession?.status === "FINALIZED" ? (
             <div className="mt-4 rounded-md border border-white/10 bg-black/20 p-3">
               <p className="text-sm font-bold">Glosowanie jest zamkniete.</p>
@@ -389,23 +445,24 @@ export default async function EventPage({
               Do ocen potrzeba przynajmniej dwoch uczestnikow.
             </p>
           ) : (
-            <div className="mt-4 space-y-3">
+            <form action={submitAllVotesAction} className="mt-4 space-y-3">
+              <input type="hidden" name="eventId" value={event.id} />
               {voteCategories.map((category) => {
                 const selectedChoice = choicesByCategory.get(category.value);
 
                 return (
-                  <form
+                  <div
                     key={category.value}
-                    action={submitVoteAction}
                     className="rounded-md border border-white/10 bg-black/20 p-3"
                   >
-                    <input type="hidden" name="eventId" value={event.id} />
-                    <input type="hidden" name="category" value={category.value} />
                     <label className="block">
                       <span className="text-sm font-bold">{category.label}</span>
                       <span className="mt-0.5 block text-xs text-slate-400">{category.helper}</span>
+                      <span className="mt-1 block text-xs text-slate-500">
+                        Za glos +1 XP · zwyciezca +{category.reward} XP i +{category.mmrReward} MMR
+                      </span>
                       <select
-                        name="nomineeProfileId"
+                        name={category.value}
                         defaultValue={selectedChoice?.nomineeProfileId ?? ""}
                         required
                         className="mt-3 w-full rounded-md border border-white/10 bg-black/40 px-3 py-3 text-white outline-none focus:border-court-blue"
@@ -420,13 +477,27 @@ export default async function EventPage({
                         ))}
                       </select>
                     </label>
-                    <button className="mt-3 w-full rounded-md bg-court-orange px-4 py-3 font-bold text-black">
-                      {selectedChoice ? "Zmien glos" : "Zapisz glos"}
-                    </button>
-                  </form>
+                  </div>
                 );
               })}
-            </div>
+              <label className="block rounded-md border border-white/10 bg-black/20 p-3">
+                <span className="text-sm font-bold">Najlepsza akcja meczu</span>
+                <span className="mt-0.5 block text-xs text-slate-400">
+                  Opcjonalnie opisz akcje, ktora najbardziej zapadla Ci w pamiec.
+                </span>
+                <textarea
+                  name="bestAction"
+                  defaultValue={myHighlight?.text ?? ""}
+                  maxLength={280}
+                  rows={3}
+                  placeholder="np. blok przy remisie, trojka z rogu, asysta za plecami..."
+                  className="mt-3 w-full rounded-md border border-white/10 bg-black/40 px-3 py-3 text-white outline-none focus:border-court-blue"
+                />
+              </label>
+              <button className="w-full rounded-md bg-court-orange px-4 py-3 font-bold text-black">
+                Zapisz wszystkie oceny
+              </button>
+            </form>
           )}
         </section>
       ) : (
@@ -482,7 +553,14 @@ export default async function EventPage({
         {formatEventStatus(event.status)}
       </p>
       <h1 className="mt-1 text-3xl font-black">{event.title}</h1>
-      <p className="mt-2 text-slate-300">{event.location}</p>
+      <a
+        href={locationMapsUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="mt-2 inline-flex text-slate-300 underline decoration-white/20 underline-offset-4 hover:text-white"
+      >
+        {event.location}
+      </a>
 
       {paramsData?.finished ? (
         <div className="mt-5 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-2 text-sm text-green-100">
@@ -492,6 +570,11 @@ export default async function EventPage({
       {paramsData?.rated ? (
         <div className="mt-5 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-2 text-sm text-green-100">
           Glos zapisany. +1 XP za oddanie glosu w kategorii.
+        </div>
+      ) : null}
+      {paramsData?.hallPaid ? (
+        <div className="mt-5 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-2 text-sm text-green-100">
+          Zrzutka odhaczona. +1 XP dopisany do profilu.
         </div>
       ) : null}
       {paramsData?.awards ? (

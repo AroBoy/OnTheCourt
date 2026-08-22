@@ -31,7 +31,22 @@ const voteSchema = z.object({
   nomineeProfileId: z.string().min(1)
 });
 
+const allVotesSchema = z.object({
+  eventId: z.string().min(1),
+  bestAction: z.string().max(280).optional(),
+  GAME_MVP: z.string().min(1),
+  BEST_DEFENDER: z.string().min(1),
+  TEAM_PLAYER: z.string().min(1),
+  OFFENSIVE_PLAYER: z.string().min(1),
+  REBOUNDER: z.string().min(1),
+  PLAYMAKER: z.string().min(1)
+});
+
 const finalizeVotingSchema = z.object({
+  eventId: z.string().min(1)
+});
+
+const hallContributionSchema = z.object({
   eventId: z.string().min(1)
 });
 
@@ -165,6 +180,227 @@ export async function submitVoteAction(formData: FormData) {
   revalidatePath("/app/profile");
   revalidatePath(`/app/games/${event.id}`);
   redirect(`/app/games/${event.id}?rated=1`);
+}
+
+export async function submitAllVotesAction(formData: FormData) {
+  const { profile, group, organization } = await requireCurrentPlayerContext();
+  const parsed = allVotesSchema.parse(Object.fromEntries(formData));
+
+  const event = await prisma.event.findFirst({
+    where: {
+      id: parsed.eventId,
+      groupId: group.id,
+      status: "FINISHED"
+    },
+    include: {
+      attendance: true
+    }
+  });
+
+  if (!event) {
+    throw new Error("Finished event not found.");
+  }
+
+  const goingProfileIds = new Set(
+    event.attendance
+      .filter((attendance) => attendance.registeredStatus === "GOING")
+      .map((attendance) => attendance.playerProfileId)
+  );
+
+  if (!goingProfileIds.has(profile.id)) {
+    throw new Error("Only players from this game can vote.");
+  }
+
+  for (const definition of voteCategories) {
+    const nomineeProfileId = parsed[definition.category];
+
+    if (!goingProfileIds.has(nomineeProfileId) || nomineeProfileId === profile.id) {
+      throw new Error("Invalid nominee.");
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    let voteSession = await tx.voteSession.findFirst({
+      where: {
+        eventId: event.id,
+        scope: "EVENT"
+      },
+      orderBy: { createdAt: "desc" }
+    });
+
+    if (voteSession && voteSession.status !== "OPEN") {
+      throw new Error("Voting is closed.");
+    }
+
+    if (!voteSession) {
+      voteSession = await tx.voteSession.create({
+        data: {
+          eventId: event.id,
+          scope: "EVENT",
+          status: "OPEN"
+        }
+      });
+    }
+
+    const xpRule = await tx.xpRule.findUnique({
+      where: {
+        organizationId_type: {
+          organizationId: organization.id,
+          type: "VOTE_CAST"
+        }
+      }
+    });
+    const voteCastXp = xpRule?.active ? xpRule.amount : 1;
+
+    for (const definition of voteCategories) {
+      const nomineeProfileId = parsed[definition.category];
+      const existingChoice = await tx.voteChoice.findUnique({
+        where: {
+          voteSessionId_category_voterProfileId: {
+            voteSessionId: voteSession.id,
+            category: definition.category,
+            voterProfileId: profile.id
+          }
+        }
+      });
+
+      await tx.voteChoice.upsert({
+        where: {
+          voteSessionId_category_voterProfileId: {
+            voteSessionId: voteSession.id,
+            category: definition.category,
+            voterProfileId: profile.id
+          }
+        },
+        update: {
+          nomineeProfileId
+        },
+        create: {
+          voteSessionId: voteSession.id,
+          category: definition.category,
+          voterProfileId: profile.id,
+          nomineeProfileId
+        }
+      });
+
+      if (!existingChoice) {
+        const idempotencyKey = `vote-cast:${voteSession.id}:${definition.category}:${profile.id}`;
+        const existingXp = await tx.xpTransaction.findUnique({
+          where: { idempotencyKey }
+        });
+
+        if (!existingXp) {
+          await tx.xpTransaction.create({
+            data: {
+              playerProfileId: profile.id,
+              type: "VOTE_CAST",
+              amount: voteCastXp,
+              eventId: event.id,
+              idempotencyKey
+            }
+          });
+          await tx.playerProfile.update({
+            where: { id: profile.id },
+            data: {
+              totalXp: {
+                increment: voteCastXp
+              }
+            }
+          });
+        }
+      }
+    }
+
+    const bestAction = parsed.bestAction?.trim();
+
+    if (bestAction) {
+      await tx.gameHighlight.upsert({
+        where: {
+          eventId_playerProfileId: {
+            eventId: event.id,
+            playerProfileId: profile.id
+          }
+        },
+        update: {
+          text: bestAction
+        },
+        create: {
+          eventId: event.id,
+          playerProfileId: profile.id,
+          text: bestAction
+        }
+      });
+    }
+  });
+
+  revalidatePath("/app");
+  revalidatePath("/app/profile");
+  revalidatePath(`/app/games/${event.id}`);
+  redirect(`/app/games/${event.id}?tab=ratings&rated=1`);
+}
+
+export async function claimHallContributionXpAction(formData: FormData) {
+  const { profile, group } = await requireCurrentPlayerContext();
+  const parsed = hallContributionSchema.parse(Object.fromEntries(formData));
+
+  const event = await prisma.event.findFirst({
+    where: {
+      id: parsed.eventId,
+      groupId: group.id,
+      status: "FINISHED"
+    },
+    include: {
+      attendance: true
+    }
+  });
+
+  if (!event) {
+    throw new Error("Finished event not found.");
+  }
+
+  const playerPlayed = event.attendance.some(
+    (attendance) =>
+      attendance.playerProfileId === profile.id && attendance.registeredStatus === "GOING"
+  );
+
+  if (!playerPlayed) {
+    throw new Error("Only players from this game can claim hall contribution XP.");
+  }
+
+  const idempotencyKey = `hall-contribution:${event.id}:${profile.id}`;
+
+  await prisma.$transaction(async (tx) => {
+    const existingXp = await tx.xpTransaction.findUnique({
+      where: { idempotencyKey }
+    });
+
+    if (existingXp) {
+      return;
+    }
+
+    await tx.xpTransaction.create({
+      data: {
+        playerProfileId: profile.id,
+        type: "MANUAL_ADJUSTMENT",
+        amount: 1,
+        eventId: event.id,
+        idempotencyKey
+      }
+    });
+    await tx.playerProfile.update({
+      where: { id: profile.id },
+      data: {
+        totalXp: {
+          increment: 1
+        }
+      }
+    });
+  });
+
+  revalidatePath("/app");
+  revalidatePath("/app/profile");
+  revalidatePath(`/app/games/${event.id}`);
+  redirect(`/app/games/${event.id}?tab=ratings&hallPaid=1`);
 }
 
 export async function finalizeVotingAction(formData: FormData) {

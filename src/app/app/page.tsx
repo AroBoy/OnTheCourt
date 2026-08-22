@@ -6,6 +6,7 @@ import { switchGroupAction } from "@/features/app/group-actions";
 import { getCanManageGroup } from "@/features/app/roles";
 import { requireCurrentPlayerContext } from "@/features/app/current-context";
 import { getDashboardData } from "@/features/dashboard/queries";
+import { createGoogleMapsUrl } from "@/lib/maps";
 
 export default async function AppDashboardPage() {
   const { user, profile, group, organization } = await requireCurrentPlayerContext();
@@ -39,6 +40,7 @@ export default async function AppDashboardPage() {
         minute: "2-digit"
       }).format(nextEvent.registrationDeadline)
     : null;
+  const nextEventMapsUrl = nextEvent ? createGoogleMapsUrl(nextEvent.location) : null;
   const profileReady = isProfileReady(profile);
   const attendanceReady =
     myAttendance?.registeredStatus === "GOING" || myAttendance?.registeredStatus === "NOT_GOING";
@@ -146,7 +148,14 @@ export default async function AppDashboardPage() {
             <div>
               <p className="text-sm font-semibold uppercase tracking-wide text-slate-300">Next game</p>
               <h2 className="mt-1 text-3xl font-black uppercase">{startsAt}</h2>
-              <p className="mt-1 text-slate-300">{nextEvent.location}</p>
+              <a
+                href={nextEventMapsUrl ?? "#"}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-flex text-slate-300 underline decoration-white/20 underline-offset-4 hover:text-white"
+              >
+                {nextEvent.location}
+              </a>
               <p className="mt-2 inline-flex rounded-full border border-white/10 bg-white/10 px-3 py-1 text-xs font-black uppercase text-slate-200">
                 {formatEventStatus(nextEvent.status)}
               </p>

@@ -7,6 +7,7 @@ import { requireGroupRole } from "@/domain/authorization/membership";
 import { prisma } from "@/db/prisma";
 import { requireCurrentPlayerContext } from "@/features/app/current-context";
 import { setActiveGroupId } from "@/features/app/active-group";
+import { hashPassword } from "@/lib/auth/password";
 import { slugify } from "@/lib/slug";
 
 const createGroupSchema = z.object({
@@ -16,6 +17,11 @@ const createGroupSchema = z.object({
 const updateMemberRoleSchema = z.object({
   membershipId: z.string().min(1),
   role: z.enum(["ADMIN", "PLAYER"])
+});
+
+const resetMemberPasswordSchema = z.object({
+  membershipId: z.string().min(1),
+  newPassword: z.string().min(8).max(128)
 });
 
 export async function createOrganizationGroupAction(formData: FormData) {
@@ -115,6 +121,48 @@ export async function updateGroupMemberRoleAction(formData: FormData) {
   });
 
   redirect("/app/admin/group?roles=1");
+}
+
+export async function resetGroupMemberPasswordAction(formData: FormData) {
+  const { user, group } = await requireCurrentPlayerContext();
+  await requireGroupRole(user.id, group.id, ["OWNER", "ADMIN"]);
+  const parsed = resetMemberPasswordSchema.safeParse(Object.fromEntries(formData));
+
+  if (!parsed.success) {
+    redirect("/app/admin/group?error=Haslo tymczasowe musi miec minimum 8 znakow.");
+  }
+
+  const targetMembership = await prisma.groupMembership.findFirst({
+    where: {
+      id: parsed.data.membershipId,
+      groupId: group.id,
+      status: "ACTIVE"
+    },
+    include: {
+      user: true
+    }
+  });
+
+  if (!targetMembership) {
+    redirect("/app/admin/group?error=Nie znaleziono czlonka grupy.");
+  }
+
+  if (targetMembership.userId === user.id) {
+    redirect("/app/admin/group?error=Wlasne haslo zmieniaj przez profil konta.");
+  }
+
+  if (targetMembership.role === "OWNER") {
+    redirect("/app/admin/group?error=Nie resetujemy hasla glownego admina z tego ekranu.");
+  }
+
+  await prisma.user.update({
+    where: { id: targetMembership.userId },
+    data: {
+      passwordHash: await hashPassword(parsed.data.newPassword)
+    }
+  });
+
+  redirect("/app/admin/group?password=1");
 }
 
 async function createUniqueGroupSlug(organizationId: string, baseSlug: string) {

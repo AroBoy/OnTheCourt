@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { Pencil, X } from "lucide-react";
 import { BottomNav } from "@/components/app-shell/bottom-nav";
 import { calculateLevel } from "@/domain/xp/calculate-level";
 import { requireCurrentPlayerContext } from "@/features/app/current-context";
@@ -23,24 +21,18 @@ export default async function ProfilePage({
   const level = calculateLevel(profile.totalXp, levelConfigs);
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-md px-4 pb-24 pt-5">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-3xl font-black">Profile</h1>
-        <Link
-          href={isEditing ? "/app/profile" : "/app/profile?edit=1"}
-          className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-slate-200 transition hover:border-court-orange/60 hover:text-white"
-        >
-          {isEditing ? <X className="size-4" aria-hidden="true" /> : <Pencil className="size-4" aria-hidden="true" />}
-          {isEditing ? "Zamknij" : "Edytuj"}
-        </Link>
-      </div>
-
-      <div className="mt-5">
-        <PlayerCard profile={profile} level={level} />
+    <main className="mx-auto min-h-screen w-full max-w-md px-0 pb-24 pt-0 md:max-w-2xl md:px-4 md:pt-5">
+      <div className="md:mx-auto md:max-w-md">
+        <PlayerCard
+          profile={profile}
+          level={level}
+          editHref={isEditing ? "/app/profile" : "/app/profile?edit=1"}
+          isEditing={isEditing}
+        />
       </div>
 
       {isEditing ? (
-        <section className="mt-5 rounded-lg border border-white/10 bg-white/[0.04] p-5">
+        <section className="mx-4 mt-5 rounded-lg border border-white/10 bg-white/[0.04] p-5 md:mx-auto md:max-w-md">
           <p className="text-xs font-bold uppercase text-slate-400">Edytuj karte</p>
           <p className="mt-1 text-sm text-slate-400">{user.email}</p>
           {params?.error ? (
@@ -61,7 +53,7 @@ export default async function ProfilePage({
         </section>
       ) : null}
 
-      <form action={logoutAction} className="mt-5">
+      <form action={logoutAction} className="mx-4 mt-5 md:mx-auto md:max-w-md">
         <button className="w-full rounded-md border border-white/15 px-4 py-3 font-bold">Wyloguj</button>
       </form>
       <BottomNav active="PROFILE" />

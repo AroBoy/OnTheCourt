@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { MatchStatus } from "@prisma/client";
+import { ConfirmActionButton } from "@/components/forms/confirm-action-button";
 import {
   adjustScoreAction,
   changePeriodAction,
@@ -202,31 +203,34 @@ export function ScoreboardPanel({
               <form action={finishMatchAction}>
                 <input type="hidden" name="eventId" value={eventId} />
                 <input type="hidden" name="matchId" value={match.id} />
-                <button
-                  onClick={() => playHorn("end")}
+                <ConfirmActionButton
+                  message="Czy na pewno chcesz zakonczyc ten mecz?"
+                  onConfirm={() => playHorn("end")}
                   className="w-full rounded-md border border-white/15 px-4 py-3 font-black"
                 >
                   Zakoncz ten mecz
-                </button>
+                </ConfirmActionButton>
               </form>
               <form action={createScoreboardMatchAction}>
                 <input type="hidden" name="eventId" value={eventId} />
-                <button
-                  onClick={() => playHorn("start")}
+                <ConfirmActionButton
+                  message="Czy na pewno chcesz dodac kolejny mecz?"
+                  onConfirm={() => playHorn("start")}
                   className="w-full rounded-md border border-court-blue/40 bg-court-blue/10 px-4 py-3 font-black text-blue-100"
                 >
                   Dodaj kolejny mecz
-                </button>
+                </ConfirmActionButton>
               </form>
               <form action={finishScoreboardAction}>
                 <input type="hidden" name="eventId" value={eventId} />
                 <input type="hidden" name="matchId" value={match.id} />
-                <button
-                  onClick={() => playHorn("end")}
+                <ConfirmActionButton
+                  message="Czy na pewno chcesz zakonczyc gre i przejsc do ocen?"
+                  onConfirm={() => playHorn("end")}
                   className="w-full rounded-md bg-court-orange px-4 py-3 font-black text-black"
                 >
                   Zakoncz gre i przejdz do ocen
-                </button>
+                </ConfirmActionButton>
               </form>
             </div>
           </div>
@@ -390,17 +394,45 @@ function playPointSound() {
 
 function playHorn(kind: "start" | "end") {
   if (kind === "start") {
-    playToneSequence([
-      { frequency: 392, duration: 0.14, gain: 0.08 },
-      { frequency: 523, duration: 0.16, gain: 0.08 }
-    ], "triangle");
+    playArenaHorn("start");
     return;
   }
 
-  playToneSequence([
-    { frequency: 196, duration: 0.28, gain: 0.11 },
-    { frequency: 147, duration: 0.38, gain: 0.1 }
-  ], "sawtooth");
+  playArenaHorn("end");
+}
+
+function playArenaHorn(kind: "start" | "end") {
+  const AudioContextConstructor = window.AudioContext ?? window.webkitAudioContext;
+
+  if (!AudioContextConstructor) {
+    return;
+  }
+
+  const audioContext = new AudioContextConstructor();
+  const start = audioContext.currentTime;
+  const duration = kind === "start" ? 0.55 : 1.35;
+  const baseFrequency = kind === "start" ? 220 : 185;
+  const masterGain = audioContext.createGain();
+  const filter = audioContext.createBiquadFilter();
+
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(kind === "start" ? 900 : 620, start);
+  masterGain.gain.setValueAtTime(0.0001, start);
+  masterGain.gain.exponentialRampToValueAtTime(kind === "start" ? 0.16 : 0.22, start + 0.04);
+  masterGain.gain.setValueAtTime(kind === "start" ? 0.16 : 0.22, start + duration - 0.12);
+  masterGain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  filter.connect(masterGain);
+  masterGain.connect(audioContext.destination);
+
+  for (const [index, multiplier] of [1, 0.5, 1.5].entries()) {
+    const oscillator = audioContext.createOscillator();
+    oscillator.type = index === 1 ? "square" : "sawtooth";
+    oscillator.frequency.setValueAtTime(baseFrequency * multiplier, start);
+    oscillator.detune.setValueAtTime(index === 2 ? 7 : -4, start);
+    oscillator.connect(filter);
+    oscillator.start(start);
+    oscillator.stop(start + duration + 0.02);
+  }
 }
 
 function playToneSequence(

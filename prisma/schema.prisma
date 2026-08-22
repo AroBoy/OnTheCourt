@@ -352,6 +352,7 @@ model PlayerProfile {
   voteChoicesCast     VoteChoice[]           @relation("VoteVoter")
   voteChoicesReceived VoteChoice[]           @relation("VoteNominee")
   voteResultsWon      VoteResult[]           @relation("VoteWinner")
+  gameHighlights      GameHighlight[]
   attributes          PlayerAttributes?
   achievements        PlayerAchievement[]
 
@@ -396,6 +397,7 @@ model Event {
   teams             Team[]
   matches           Match[]
   voteSessions      VoteSession[]
+  gameHighlights    GameHighlight[]
   xpTransactions    XpTransaction[]
   auditLogs         AuditLog[]
 
@@ -642,6 +644,22 @@ model VoteResult {
 
   @@unique([voteSessionId, category])
   @@index([winnerProfileId])
+}
+
+model GameHighlight {
+  id              String   @id @default(cuid())
+  eventId         String
+  playerProfileId String
+  text            String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  event         Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, playerProfileId])
+  @@index([eventId, createdAt])
+  @@index([playerProfileId, createdAt])
 }
 
 model PlayerAttributes {
