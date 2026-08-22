@@ -17,7 +17,6 @@ export default async function JoinPage({
   const invite = await prisma.inviteToken.findUnique({
     where: { tokenHash: hashToken(token) },
     include: {
-      organization: true,
       group: true
     }
   });
@@ -33,7 +32,7 @@ export default async function JoinPage({
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-8">
       <section className="rounded-lg border border-white/10 bg-white/[0.04] p-5 shadow-2xl">
         <p className="text-sm font-semibold uppercase tracking-wide text-court-orange">On The Court</p>
-        <h1 className="mt-3 text-3xl font-black">Dolacz do grupy</h1>
+        <h1 className="mt-3 text-3xl font-black">Zaproszenie do gry</h1>
 
         {query?.error ? (
           <div className="mt-5 rounded-md border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm text-red-100">
@@ -44,10 +43,11 @@ export default async function JoinPage({
         {isValid && invite?.group ? (
           <>
             <div className="mt-5 rounded-md border border-white/10 bg-black/25 p-4">
-              <p className="text-xs font-bold uppercase text-slate-400">Organizacja</p>
-              <p className="mt-1 font-bold">{invite.organization.name}</p>
-              <p className="mt-4 text-xs font-bold uppercase text-slate-400">Grupa</p>
+              <p className="text-xs font-bold uppercase text-slate-400">Grupa</p>
               <p className="mt-1 text-xl font-black">{invite.group.name}</p>
+              <p className="mt-3 text-sm text-slate-300">
+                Dolacz, uzupelnij karte zawodnika i zapisuj sie na najblizsze gry.
+              </p>
             </div>
 
             {user ? (

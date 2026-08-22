@@ -75,6 +75,10 @@ export async function startScoreboardAction(formData: FormData) {
     throw new Error("Event not found.");
   }
 
+  if (event.status === "FINISHED" || event.status === "CANCELLED") {
+    throw new Error("Finished event cannot be changed.");
+  }
+
   const whiteTeam = event.teams.find((team) => team.code === "WHITE");
   const blackTeam = event.teams.find((team) => team.code === "BLACK");
 
@@ -168,8 +172,8 @@ export async function createScoreboardMatchAction(formData: FormData) {
     throw new Error("Event not found.");
   }
 
-  if (event.status === "CANCELLED") {
-    throw new Error("Cancelled event cannot have a scoreboard.");
+  if (event.status === "FINISHED" || event.status === "CANCELLED") {
+    throw new Error("Finished event cannot have a scoreboard.");
   }
 
   const whiteTeam = event.teams.find((team) => team.code === "WHITE");
@@ -228,6 +232,7 @@ export async function adjustScoreAction(formData: FormData) {
   await requireGroupRole(user.id, group.id, ["OWNER", "ADMIN"]);
   const parsed = scoreSchema.parse(Object.fromEntries(formData));
   const match = await getManagedMatch(parsed.eventId, parsed.matchId, group.id);
+  assertMutableMatch(match);
   const nextScoreA = parsed.side === "A" ? Math.max(0, (match.scoreA ?? 0) + parsed.delta) : match.scoreA ?? 0;
   const nextScoreB = parsed.side === "B" ? Math.max(0, (match.scoreB ?? 0) + parsed.delta) : match.scoreB ?? 0;
 
@@ -268,6 +273,7 @@ export async function changePeriodAction(formData: FormData) {
   await requireGroupRole(user.id, group.id, ["OWNER", "ADMIN"]);
   const parsed = periodSchema.parse(Object.fromEntries(formData));
   const match = await getManagedMatch(parsed.eventId, parsed.matchId, group.id);
+  assertMutableMatch(match);
   const nextPeriod = parsed.direction === "NEXT"
     ? Math.min(8, match.period + 1)
     : Math.max(1, match.period - 1);
@@ -308,6 +314,7 @@ export async function updateClockAction(formData: FormData) {
   await requireGroupRole(user.id, group.id, ["OWNER", "ADMIN"]);
   const parsed = clockSchema.parse(Object.fromEntries(formData));
   const match = await getManagedMatch(parsed.eventId, parsed.matchId, group.id);
+  assertMutableMatch(match);
   const currentSeconds = getCurrentClockSeconds(match);
   const nextData =
     parsed.action === "START"
@@ -359,6 +366,7 @@ export async function finishMatchAction(formData: FormData) {
   await requireGroupRole(user.id, group.id, ["OWNER", "ADMIN"]);
   const parsed = matchSchema.parse(Object.fromEntries(formData));
   const match = await getManagedMatch(parsed.eventId, parsed.matchId, group.id);
+  assertMutableMatch(match);
   const currentSeconds = getCurrentClockSeconds(match);
 
   await prisma.$transaction(async (tx) => {
@@ -402,6 +410,7 @@ export async function finishScoreboardAction(formData: FormData) {
   await requireGroupRole(user.id, group.id, ["OWNER", "ADMIN"]);
   const parsed = matchSchema.parse(Object.fromEntries(formData));
   const match = await getManagedMatch(parsed.eventId, parsed.matchId, group.id);
+  assertMutableMatch(match);
   const currentSeconds = getCurrentClockSeconds(match);
 
   await prisma.$transaction(async (tx) => {
@@ -470,6 +479,9 @@ async function getManagedMatch(eventId: string, matchId: string, groupId: string
       event: {
         groupId
       }
+    },
+    include: {
+      event: true
     }
   });
 
@@ -478,6 +490,17 @@ async function getManagedMatch(eventId: string, matchId: string, groupId: string
   }
 
   return match;
+}
+
+function assertMutableMatch(match: Awaited<ReturnType<typeof getManagedMatch>>) {
+  if (
+    match.status === "FINISHED" ||
+    match.status === "CANCELLED" ||
+    match.event.status === "FINISHED" ||
+    match.event.status === "CANCELLED"
+  ) {
+    throw new Error("Scoreboard is locked after the match is finished.");
+  }
 }
 
 async function createMatchParticipants(

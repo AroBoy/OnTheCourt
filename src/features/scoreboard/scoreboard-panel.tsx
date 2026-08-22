@@ -40,17 +40,20 @@ export function ScoreboardPanel({
   match,
   matches,
   canManage,
-  canStart
+  canStart,
+  eventStatus
 }: {
   eventId: string;
   match: ScoreboardMatch | null;
   matches: ScoreboardMatchOption[];
   canManage: boolean;
   canStart: boolean;
+  eventStatus: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | "CANCELLED";
 }) {
   const [secondsRemaining, setSecondsRemaining] = useState(() =>
     match ? getInitialSeconds(match) : 600
   );
+  const canEditScoreboard = canManage && eventStatus !== "FINISHED" && eventStatus !== "CANCELLED";
 
   useEffect(() => {
     if (!match) {
@@ -87,7 +90,7 @@ export function ScoreboardPanel({
         <p className="mt-2 text-sm text-slate-300">
           Tablica pojawi sie po rozpoczeciu gry. Najpierw musza byc zapisane sklady.
         </p>
-        {canManage && canStart ? (
+        {canEditScoreboard && canStart ? (
           <div className="mt-4 grid gap-3">
             <form action={startScoreboardAction}>
               <input type="hidden" name="eventId" value={eventId} />
@@ -108,6 +111,10 @@ export function ScoreboardPanel({
               </button>
             </form>
           </div>
+        ) : eventStatus === "FINISHED" ? (
+          <p className="mt-4 rounded-md border border-white/10 bg-black/25 px-3 py-2 text-sm text-slate-300">
+            Gra jest zakonczona. Tablica jest tylko do odczytu.
+          </p>
         ) : null}
       </section>
     );
@@ -163,7 +170,7 @@ export function ScoreboardPanel({
           </div>
         </div>
 
-        {canManage ? (
+        {canEditScoreboard && match.status !== "FINISHED" ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <ScoreControls
@@ -191,39 +198,44 @@ export function ScoreboardPanel({
               <ClockButton eventId={eventId} matchId={match.id} action="RESET" label="Reset" />
             </div>
 
-            {match.status !== "FINISHED" ? (
-              <div className="grid gap-3">
-                <form action={finishMatchAction}>
-                  <input type="hidden" name="eventId" value={eventId} />
-                  <input type="hidden" name="matchId" value={match.id} />
-                  <button
-                    onClick={() => playHorn("end")}
-                    className="w-full rounded-md border border-white/15 px-4 py-3 font-black"
-                  >
-                    Zakoncz ten mecz
-                  </button>
-                </form>
-                <form action={createScoreboardMatchAction}>
-                  <input type="hidden" name="eventId" value={eventId} />
-                  <button
-                    onClick={() => playHorn("start")}
-                    className="w-full rounded-md border border-court-blue/40 bg-court-blue/10 px-4 py-3 font-black text-blue-100"
-                  >
-                    Dodaj kolejny mecz
-                  </button>
-                </form>
-                <form action={finishScoreboardAction}>
-                  <input type="hidden" name="eventId" value={eventId} />
-                  <input type="hidden" name="matchId" value={match.id} />
-                  <button
-                    onClick={() => playHorn("end")}
-                    className="w-full rounded-md bg-court-orange px-4 py-3 font-black text-black"
-                  >
-                    Zakoncz gre i przejdz do ocen
-                  </button>
-                </form>
-              </div>
-            ) : null}
+            <div className="grid gap-3">
+              <form action={finishMatchAction}>
+                <input type="hidden" name="eventId" value={eventId} />
+                <input type="hidden" name="matchId" value={match.id} />
+                <button
+                  onClick={() => playHorn("end")}
+                  className="w-full rounded-md border border-white/15 px-4 py-3 font-black"
+                >
+                  Zakoncz ten mecz
+                </button>
+              </form>
+              <form action={createScoreboardMatchAction}>
+                <input type="hidden" name="eventId" value={eventId} />
+                <button
+                  onClick={() => playHorn("start")}
+                  className="w-full rounded-md border border-court-blue/40 bg-court-blue/10 px-4 py-3 font-black text-blue-100"
+                >
+                  Dodaj kolejny mecz
+                </button>
+              </form>
+              <form action={finishScoreboardAction}>
+                <input type="hidden" name="eventId" value={eventId} />
+                <input type="hidden" name="matchId" value={match.id} />
+                <button
+                  onClick={() => playHorn("end")}
+                  className="w-full rounded-md bg-court-orange px-4 py-3 font-black text-black"
+                >
+                  Zakoncz gre i przejdz do ocen
+                </button>
+              </form>
+            </div>
+          </div>
+        ) : canManage ? (
+          <div className="rounded-lg border border-white/10 bg-white/[0.04] p-4">
+            <p className="text-sm font-black">Tablica zamknieta</p>
+            <p className="mt-1 text-sm text-slate-400">
+              Wynik jest zapisany. Po zakonczonym meczu nie mozna juz zmieniac punktow, czasu ani kwart.
+            </p>
           </div>
         ) : null}
       </div>

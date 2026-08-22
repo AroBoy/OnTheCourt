@@ -538,6 +538,7 @@ export default async function EventPage({
             matches={matchOptions}
             canManage={canManage}
             canStart={hasMainTeams}
+            eventStatus={event.status}
           />
         ) : null}
 

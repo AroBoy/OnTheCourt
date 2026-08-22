@@ -18,10 +18,10 @@ export default async function OnboardingPage({
           </div>
         ) : null}
         <label className="block">
-          <span className="text-sm text-slate-300">Nazwa organizacji</span>
+          <span className="text-sm text-slate-300">Nazwa przestrzeni</span>
           <input
             name="organizationName"
-            defaultValue="Basket Marklowice"
+            defaultValue="On The Court"
             required
             className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
           />
@@ -30,7 +30,7 @@ export default async function OnboardingPage({
           <span className="text-sm text-slate-300">Nazwa grupy</span>
           <input
             name="groupName"
-            defaultValue="Basketball Group"
+            defaultValue="Grupa koszykarska"
             required
             className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
           />

@@ -50,7 +50,7 @@ export default async function AppDashboardPage() {
       <header className="flex items-center justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-court-orange">
-            {organization.name}
+            {group.name}
           </p>
           <h1 className="text-2xl font-bold">Czesc, {user.name ?? "zawodniku"}</h1>
         </div>
@@ -107,7 +107,7 @@ export default async function AppDashboardPage() {
                         : "whitespace-nowrap rounded-md border border-white/15 px-3 py-2 text-sm font-bold text-white"
                     }
                   >
-                    {item.group.organization.name}
+                    {item.group.name}
                   </button>
                 </form>
               );

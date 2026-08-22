@@ -8,7 +8,7 @@ export default async function NewGroupPage({
 }: {
   searchParams?: Promise<{ error?: string }>;
 }) {
-  const { user, group, organization } = await requireCurrentPlayerContext();
+  const { user, group } = await requireCurrentPlayerContext();
   await requireGroupRole(user.id, group.id, ["OWNER", "ADMIN"]);
   const params = await searchParams;
 
@@ -18,11 +18,11 @@ export default async function NewGroupPage({
         Wroc
       </Link>
       <p className="mt-5 text-xs font-bold uppercase tracking-wide text-court-orange">
-        {organization.name}
+        {group.name}
       </p>
       <h1 className="mt-1 text-3xl font-black">Nowa grupa</h1>
       <p className="mt-2 text-sm text-slate-300">
-        Utworzysz osobna grupe w tej samej organizacji. Po utworzeniu przejdziesz od razu do zaproszen.
+        Utworzysz osobna grupe. Po utworzeniu przejdziesz od razu do zaproszen.
       </p>
 
       <form action={createOrganizationGroupAction} className="mt-6 space-y-4 rounded-lg border border-white/10 bg-white/[0.04] p-5">
