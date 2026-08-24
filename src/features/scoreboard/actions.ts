@@ -543,6 +543,7 @@ async function awardMatchRewards(
   const match = await tx.match.findUnique({
     where: { id: matchId },
     include: {
+      event: true,
       participants: {
         include: {
           playerProfile: true
@@ -559,7 +560,7 @@ async function awardMatchRewards(
     where: {
       organizationId,
       type: {
-        in: ["CHECK_IN", "MATCH_WIN"]
+        in: ["CHECK_IN", "MATCH_WIN", "STREAK_3", "STREAK_5", "STREAK_10"]
       },
       active: true
     }
@@ -567,6 +568,11 @@ async function awardMatchRewards(
   const xpRuleAmounts = new Map(xpRules.map((rule) => [rule.type, rule.amount]));
   const attendanceXp = xpRuleAmounts.get("CHECK_IN") ?? 10;
   const matchWinXp = xpRuleAmounts.get("MATCH_WIN") ?? 5;
+  const streakXpAmounts = {
+    3: xpRuleAmounts.get("STREAK_3") ?? 3,
+    5: xpRuleAmounts.get("STREAK_5") ?? 5,
+    10: xpRuleAmounts.get("STREAK_10") ?? 10
+  };
   const winnerTeamId = getWinnerTeamId(match);
 
   for (const participant of match.participants) {
@@ -593,6 +599,24 @@ async function awardMatchRewards(
             increment: attendanceXp
           }
         }
+      });
+      await tx.attendance.updateMany({
+        where: {
+          eventId: match.eventId,
+          playerProfileId: participant.playerProfileId
+        },
+        data: {
+          checkedIn: true,
+          checkedInAt: new Date()
+        }
+      });
+      await awardAttendanceStreakXp(tx, {
+        eventId: match.eventId,
+        groupId: match.event.groupId,
+        startsAt: match.event.startsAt,
+        matchId: match.id,
+        playerProfileId: participant.playerProfileId,
+        streakXpAmounts
       });
     }
 
@@ -674,6 +698,140 @@ async function awardMatchRewards(
       }
     }
   }
+}
+
+async function awardAttendanceStreakXp(
+  tx: Prisma.TransactionClient,
+  {
+    eventId,
+    groupId,
+    startsAt,
+    matchId,
+    playerProfileId,
+    streakXpAmounts
+  }: {
+    eventId: string;
+    groupId: string;
+    startsAt: Date;
+    matchId: string;
+    playerProfileId: string;
+    streakXpAmounts: Record<3 | 5 | 10, number>;
+  }
+) {
+  const currentStreak = await calculateAttendanceStreak(tx, {
+    groupId,
+    startsAt,
+    playerProfileId
+  });
+
+  await tx.playerProfile.update({
+    where: { id: playerProfileId },
+    data: {
+      currentAttendanceStreak: currentStreak,
+      longestAttendanceStreak: {
+        set: await getNextLongestAttendanceStreak(tx, playerProfileId, currentStreak)
+      }
+    }
+  });
+
+  for (const threshold of [3, 5, 10] as const) {
+    if (currentStreak !== threshold) {
+      continue;
+    }
+
+    const idempotencyKey = `attendance-streak-${threshold}:${eventId}:${playerProfileId}`;
+    const existingStreakXp = await tx.xpTransaction.findUnique({
+      where: { idempotencyKey }
+    });
+
+    if (existingStreakXp) {
+      continue;
+    }
+
+    const amount = streakXpAmounts[threshold];
+    await tx.xpTransaction.create({
+      data: {
+        playerProfileId,
+        type: `STREAK_${threshold}`,
+        amount,
+        eventId,
+        matchId,
+        idempotencyKey
+      }
+    });
+    await tx.playerProfile.update({
+      where: { id: playerProfileId },
+      data: {
+        totalXp: {
+          increment: amount
+        }
+      }
+    });
+  }
+}
+
+async function calculateAttendanceStreak(
+  tx: Prisma.TransactionClient,
+  {
+    groupId,
+    startsAt,
+    playerProfileId
+  }: {
+    groupId: string;
+    startsAt: Date;
+    playerProfileId: string;
+  }
+) {
+  const events = await tx.event.findMany({
+    where: {
+      groupId,
+      startsAt: {
+        lte: startsAt
+      },
+      status: {
+        in: ["PLAYING", "FINISHED"]
+      }
+    },
+    include: {
+      attendance: {
+        where: {
+          playerProfileId
+        }
+      }
+    },
+    orderBy: {
+      startsAt: "desc"
+    }
+  });
+
+  let streak = 0;
+
+  for (const event of events) {
+    const attended = event.attendance.some((attendance) => attendance.checkedIn);
+
+    if (!attended) {
+      break;
+    }
+
+    streak += 1;
+  }
+
+  return streak;
+}
+
+async function getNextLongestAttendanceStreak(
+  tx: Prisma.TransactionClient,
+  playerProfileId: string,
+  currentStreak: number
+) {
+  const profile = await tx.playerProfile.findUnique({
+    where: { id: playerProfileId },
+    select: {
+      longestAttendanceStreak: true
+    }
+  });
+
+  return Math.max(profile?.longestAttendanceStreak ?? 0, currentStreak);
 }
 
 function getWinnerTeamId(match: {

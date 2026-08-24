@@ -362,11 +362,11 @@ export function ProfileForm({
       </label>
 
       <label className="block">
-        <span className="text-sm text-slate-300">Ulubiony gracz</span>
+        <span className="text-sm text-slate-300">Ulubiony zawodnik / idol</span>
         <input
           name="favoritePlayer"
           defaultValue={favoritePlayer ?? ""}
-          placeholder="np. Shaquille O'Neal"
+          placeholder="np. Steve Nash"
           className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-[var(--team-accent)]"
         />
       </label>

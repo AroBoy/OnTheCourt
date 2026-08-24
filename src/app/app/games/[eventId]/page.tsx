@@ -18,7 +18,7 @@ import {
   submitAllVotesAction
 } from "@/features/voting/actions";
 import { prisma } from "@/db/prisma";
-import { createGoogleMapsUrl } from "@/lib/maps";
+import { resolveMapsUrl } from "@/lib/maps";
 
 const voteCategories = [
   { value: "GAME_MVP", label: "MVP", helper: "Najlepszy overall.", reward: 10, mmrReward: 20 },
@@ -42,6 +42,7 @@ export default async function EventPage({
     tab?: string;
     match?: string;
     hallPaid?: string;
+    updated?: string;
   }>;
 }) {
   const { eventId } = await params;
@@ -137,7 +138,8 @@ export default async function EventPage({
   const nominees = going.filter((item) => item.playerProfileId !== profile.id);
   const voteSession = event.voteSessions[0];
   const hallContributionClaimed = Boolean(hallContributionXp);
-  const locationMapsUrl = createGoogleMapsUrl(event.location);
+  const startsAtLabel = formatGameDateTime(event.startsAt);
+  const locationMapsUrl = resolveMapsUrl(event.location, event.locationUrl);
   const myHighlight = event.gameHighlights[0];
   const myVotes = voteSession?.choices.filter((choice) => choice.voterProfileId === profile.id) ?? [];
   const choicesByCategory = new Map(myVotes.map((choice) => [choice.category, choice]));
@@ -552,7 +554,18 @@ export default async function EventPage({
       <p className="inline-flex rounded-full border border-[color:var(--team-accent)]/40 bg-[var(--team-soft-accent)] px-3 py-1 text-xs font-black uppercase text-[var(--team-accent)]">
         {formatEventStatus(event.status)}
       </p>
-      <h1 className="mt-1 text-3xl font-black">{event.title}</h1>
+      <div className="mt-1 flex items-start justify-between gap-3">
+        <h1 className="text-3xl font-black">{event.title}</h1>
+        {canManage ? (
+          <Link
+            href={`/app/admin/events/${event.id}/edit`}
+            className="shrink-0 rounded-md border border-white/15 px-3 py-2 text-sm font-bold"
+          >
+            Edytuj
+          </Link>
+        ) : null}
+      </div>
+      <p className="mt-2 text-base font-black text-white">{startsAtLabel}</p>
       <a
         href={locationMapsUrl}
         target="_blank"
@@ -565,6 +578,11 @@ export default async function EventPage({
       {paramsData?.finished ? (
         <div className="mt-5 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-2 text-sm text-green-100">
           Gra zakonczona. Oceny sa otwarte.
+        </div>
+      ) : null}
+      {paramsData?.updated ? (
+        <div className="mt-5 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-2 text-sm text-green-100">
+          Zmiany gry zapisane.
         </div>
       ) : null}
       {paramsData?.rated ? (
@@ -663,6 +681,17 @@ function formatEventStatus(status: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | 
   }
 
   return "Anulowana";
+}
+
+function formatGameDateTime(date: Date) {
+  return new Intl.DateTimeFormat("pl-PL", {
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(date);
 }
 
 function getOrganizerStep(status: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | "CANCELLED") {

@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { Pencil, RotateCw, X } from "lucide-react";
-import type { PlayerAttributes, PlayerProfile, PositionCode } from "@prisma/client";
+import type { PlayerAttributes, PlayerProfile, PositionCode, VoteCategory } from "@prisma/client";
 import type { LevelDefinition } from "@/domain/xp/calculate-level";
 import { getTeamThemeByFavoriteTeam, type TeamTheme } from "@/domain/teams/nba-team-themes";
 
 type PlayerCardProfile = PlayerProfile & {
   attributes?: PlayerAttributes | null;
+  voteResultsWon?: Array<{ category: VoteCategory }> | null;
 };
 
 const positionLabels: Record<PositionCode, string> = {
@@ -52,7 +53,7 @@ export function PlayerCard({
   const age = profile.age ? `${profile.age}` : "--";
   const city = profile.city?.trim() || "--";
   const overall = calculateOverall(profile);
-  const stats = calculateCardStats(profile);
+  const awards = calculateAwardCounters(profile);
   const archetype = getArchetype(profile);
   const theme = getTeamThemeByFavoriteTeam(profile.favoriteTeam);
   const cardStyle = {
@@ -119,14 +120,14 @@ export function PlayerCard({
               </div>
             </div>
 
-            <div className="absolute right-8 top-10 z-10 w-28 border-l border-[color:var(--card-accent)]/50 bg-[var(--card-panel)] pl-4">
+            <div className="absolute right-7 top-10 z-10 w-32 border-l border-[color:var(--card-accent)]/50 bg-[var(--card-panel)] py-1 pl-3 pr-2">
               <InfoLine label="Height" value={height} />
               <InfoLine label="Age" value={age} />
-              <InfoLine label="From" value={city} />
+              <InfoLine label="From" value={city} compact />
               <InfoLine label="Level" value={`${level.level}`} />
             </div>
 
-            <div className="absolute right-8 top-56 z-10 grid size-16 place-items-center rounded-full border border-[color:var(--card-accent)]/60 bg-white/95 p-2 shadow-[0_0_28px_var(--card-glow)]">
+            <div className="absolute right-9 top-[17.25rem] z-10 grid size-14 place-items-center rounded-full border border-[color:var(--card-accent)]/60 bg-white/95 p-2 shadow-[0_0_28px_var(--card-glow)]">
               <TeamLogo theme={theme} />
             </div>
 
@@ -137,7 +138,7 @@ export function PlayerCard({
                 <img
                   src={profile.avatarUrl}
                   alt=""
-                  className="h-full w-full scale-125 object-cover object-center opacity-95 drop-shadow-[0_18px_22px_rgba(0,0,0,0.8)]"
+                  className="h-full w-full object-cover object-center opacity-95 drop-shadow-[0_18px_22px_rgba(0,0,0,0.8)]"
                 />
               ) : (
                 <div className="grid h-full w-full place-items-center bg-[radial-gradient(circle_at_50%_30%,var(--card-glow),transparent_13rem),linear-gradient(180deg,rgba(255,255,255,0.08),rgba(0,0,0,0.2))]">
@@ -148,7 +149,10 @@ export function PlayerCard({
             </div>
 
             <div className="absolute bottom-28 left-8 right-8 z-20">
-              <p className="text-xl font-black uppercase text-[var(--card-accent)]">{profile.favoritePlayer ?? "On The Court"}</p>
+              <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white/75">Lubi zawodnika</p>
+              <p className="mt-0.5 truncate text-xl font-black uppercase text-[var(--card-accent)]">
+                {profile.favoritePlayer ?? "On The Court"}
+              </p>
               <h2 className="mt-1 break-words text-5xl font-black uppercase leading-[0.95] text-white drop-shadow-[0_4px_0_rgba(0,0,0,0.75)]">
                 {profile.displayName}
               </h2>
@@ -163,13 +167,15 @@ export function PlayerCard({
             </div>
 
             {!compact ? (
-              <div className="absolute bottom-7 left-8 right-8 z-20 grid grid-cols-6 divide-x divide-[color:var(--card-accent)]/20 border-t border-[color:var(--card-accent)]/30 pt-3">
-                <CardStat label="PTS" value={stats.pts} />
-                <CardStat label="REB" value={stats.reb} />
-                <CardStat label="AST" value={stats.ast} />
-                <CardStat label="STL" value={stats.stl} />
-                <CardStat label="BLK" value={stats.blk} />
-                <CardStat label="DEF" value={stats.def} />
+              <div className="absolute bottom-7 left-8 right-8 z-20 border-t border-[color:var(--card-accent)]/30 pt-3">
+                <div className="grid grid-cols-6 gap-1.5">
+                  <AwardCounter label="MVP" value={awards.GAME_MVP} />
+                  <AwardCounter label="DEF" value={awards.BEST_DEFENDER} />
+                  <AwardCounter label="TEAM" value={awards.TEAM_PLAYER} />
+                  <AwardCounter label="OFF" value={awards.OFFENSIVE_PLAYER} />
+                  <AwardCounter label="REB" value={awards.REBOUNDER} />
+                  <AwardCounter label="PLAY" value={awards.PLAYMAKER} />
+                </div>
               </div>
             ) : null}
           </div>
@@ -302,24 +308,6 @@ function calculateOverall(profile: PlayerCardProfile) {
   return clamp(Math.round(attributeScore + 28 + mmrBoost), 60, 99);
 }
 
-function calculateCardStats(profile: PlayerCardProfile) {
-  const offense = profile.attributes?.offense ?? 50;
-  const defense = profile.attributes?.defense ?? 50;
-  const teamwork = profile.attributes?.teamwork ?? 50;
-  const impact = profile.attributes?.impact ?? 50;
-  const isCenter = profile.preferredPosition === "C";
-  const isGuard = profile.preferredPosition === "PG" || profile.preferredPosition === "SG";
-
-  return {
-    pts: clamp(Math.round(offense + impact * 0.25), 40, 99),
-    reb: clamp(Math.round((isCenter ? 18 : 0) + defense * 0.35 + impact * 0.45), 40, 99),
-    ast: clamp(Math.round(teamwork * 0.7 + (isGuard ? 18 : 8)), 40, 99),
-    stl: clamp(Math.round(defense * 0.65 + teamwork * 0.2), 40, 99),
-    blk: clamp(Math.round(defense * 0.5 + impact * 0.18 + (isCenter ? 20 : 0)), 40, 99),
-    def: clamp(Math.round(defense + impact * 0.12), 40, 99)
-  };
-}
-
 function getArchetype(profile: PlayerCardProfile) {
   const offense = profile.attributes?.offense ?? 50;
   const defense = profile.attributes?.defense ?? 50;
@@ -390,20 +378,41 @@ function Hologram() {
   );
 }
 
-function InfoLine({ label, value }: { label: string; value: string }) {
+function calculateAwardCounters(profile: PlayerCardProfile): Record<VoteCategory, number> {
+  const counters: Record<VoteCategory, number> = {
+    GAME_MVP: 0,
+    BEST_DEFENDER: 0,
+    TEAM_PLAYER: 0,
+    OFFENSIVE_PLAYER: 0,
+    REBOUNDER: 0,
+    PLAYMAKER: 0
+  };
+
+  for (const result of profile.voteResultsWon ?? []) {
+    counters[result.category] += 1;
+  }
+
+  return counters;
+}
+
+function InfoLine({ label, value, compact = false }: { label: string; value: string; compact?: boolean }) {
+  const valueSize = value.length > 9 ? "text-sm" : "text-base";
+
   return (
-    <div className="mb-4">
+    <div className="mb-3.5">
       <p className="text-xs font-black uppercase text-[var(--card-accent)]">{label}</p>
-      <p className="mt-1 break-words text-base font-black uppercase leading-tight text-white">{value}</p>
+      <p className={`mt-1 font-black uppercase leading-tight text-white ${valueSize} ${compact ? "truncate" : "break-words"}`}>
+        {value}
+      </p>
     </div>
   );
 }
 
-function CardStat({ label, value }: { label: string; value: number }) {
+function AwardCounter({ label, value }: { label: string; value: number }) {
   return (
-    <div className="px-1 text-center">
-      <p className="text-xs font-black text-[var(--card-accent)]">{label}</p>
-      <p className="mt-1 text-2xl font-black italic text-white">{value}</p>
+    <div className="min-w-0 border border-[color:var(--card-accent)]/25 bg-black/45 px-1 py-1.5 text-center">
+      <p className="truncate text-[9px] font-black uppercase text-[var(--card-accent)]">{label}</p>
+      <p className="mt-0.5 text-lg font-black leading-none text-white">{value}</p>
     </div>
   );
 }

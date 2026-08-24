@@ -14,7 +14,14 @@ export default async function PlayerPage({ params }: { params: Promise<{ playerI
         id: playerId,
         groupId: group.id
       },
-      include: { attributes: true }
+      include: {
+        attributes: true,
+        voteResultsWon: {
+          select: {
+            category: true
+          }
+        }
+      }
     }),
     prisma.levelConfig.findMany({
       where: { organizationId: organization.id },

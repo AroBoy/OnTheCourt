@@ -54,6 +54,7 @@ export function ScoreboardPanel({
   const [secondsRemaining, setSecondsRemaining] = useState(() =>
     match ? getInitialSeconds(match) : 600
   );
+  const { wakeLockStatus, audioReady, enableKeepAwake } = useScoreboardKeepAwake(Boolean(match));
   const canEditScoreboard = canManage && eventStatus !== "FINISHED" && eventStatus !== "CANCELLED";
 
   useEffect(() => {
@@ -124,14 +125,26 @@ export function ScoreboardPanel({
   return (
     <section className="mt-5 overflow-hidden rounded-lg border border-white/10 bg-[#05080c]">
       <div className="border-b border-white/10 bg-white/[0.04] px-4 py-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-bold uppercase text-court-orange">Tablica</p>
             <p className="mt-1 text-sm text-slate-400">{formatMatchStatus(match.status)}</p>
           </div>
-          <div className="rounded-md border border-white/10 bg-black/30 px-3 py-2 text-center">
-            <p className="text-xs font-bold uppercase text-slate-400">Czesc</p>
-            <p className="text-xl font-black">{match.period}</p>
+          <div className="flex shrink-0 items-start gap-2">
+            <button
+              type="button"
+              onClick={enableKeepAwake}
+              className="rounded-md border border-white/10 bg-black/30 px-3 py-2 text-left"
+            >
+              <p className="text-xs font-bold uppercase text-slate-400">Ekran i dzwiek</p>
+              <p className="mt-1 text-xs font-black text-white">
+                {audioReady ? "Audio OK" : "Wlacz audio"} · {formatWakeLockStatus(wakeLockStatus)}
+              </p>
+            </button>
+            <div className="rounded-md border border-white/10 bg-black/30 px-3 py-2 text-center">
+              <p className="text-xs font-bold uppercase text-slate-400">Czesc</p>
+              <p className="text-xl font-black">{match.period}</p>
+            </div>
           </div>
         </div>
         {matches.length > 0 ? (
@@ -385,6 +398,107 @@ function formatMatchStatus(status: MatchStatus) {
   return "Przed startem";
 }
 
+function formatWakeLockStatus(status: WakeLockStatus) {
+  if (status === "active") {
+    return "Ekran OK";
+  }
+
+  if (status === "unsupported") {
+    return "Brak blokady";
+  }
+
+  if (status === "error") {
+    return "Ekran zabl.";
+  }
+
+  return "Ekran...";
+}
+
+function useScoreboardKeepAwake(active: boolean) {
+  const [wakeLockStatus, setWakeLockStatus] = useState<WakeLockStatus>("idle");
+  const [audioReady, setAudioReady] = useState(false);
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+
+    let disposed = false;
+    let sentinel: WakeLockSentinelLike | null = null;
+
+    async function requestWakeLock() {
+      const wakeLock = getWakeLock();
+
+      if (!wakeLock) {
+        setWakeLockStatus("unsupported");
+        return;
+      }
+
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+
+      try {
+        setWakeLockStatus("requesting");
+        sentinel = await wakeLock.request("screen");
+
+        if (disposed) {
+          await sentinel.release();
+          return;
+        }
+
+        setWakeLockStatus("active");
+        sentinel.addEventListener("release", () => {
+          if (!disposed) {
+            setWakeLockStatus("idle");
+          }
+        });
+      } catch {
+        if (!disposed) {
+          setWakeLockStatus("error");
+        }
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void requestWakeLock();
+      }
+    }
+
+    void requestWakeLock();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      void sentinel?.release();
+    };
+  }, [active]);
+
+  async function enableKeepAwake() {
+    setAudioReady(await unlockAudio());
+
+    const wakeLock = getWakeLock();
+
+    if (!wakeLock) {
+      setWakeLockStatus("unsupported");
+      return;
+    }
+
+    try {
+      setWakeLockStatus("requesting");
+      const sentinel = await wakeLock.request("screen");
+      setWakeLockStatus("active");
+      sentinel.addEventListener("release", () => setWakeLockStatus("idle"));
+    } catch {
+      setWakeLockStatus("error");
+    }
+  }
+
+  return { wakeLockStatus, audioReady, enableKeepAwake };
+}
+
 function playPointSound() {
   playToneSequence([
     { frequency: 740, duration: 0.055, gain: 0.045 },
@@ -402,13 +516,13 @@ function playHorn(kind: "start" | "end") {
 }
 
 function playArenaHorn(kind: "start" | "end") {
-  const AudioContextConstructor = window.AudioContext ?? window.webkitAudioContext;
+  const audioContext = getAudioContext();
 
-  if (!AudioContextConstructor) {
+  if (!audioContext) {
     return;
   }
 
-  const audioContext = new AudioContextConstructor();
+  void audioContext.resume();
   const start = audioContext.currentTime;
   const duration = kind === "start" ? 0.55 : 1.35;
   const baseFrequency = kind === "start" ? 220 : 185;
@@ -439,13 +553,13 @@ function playToneSequence(
   tones: Array<{ frequency: number; duration: number; gain: number }>,
   type: OscillatorType = "sine"
 ) {
-  const AudioContextConstructor = window.AudioContext ?? window.webkitAudioContext;
+  const audioContext = getAudioContext();
 
-  if (!AudioContextConstructor) {
+  if (!audioContext) {
     return;
   }
 
-  const audioContext = new AudioContextConstructor();
+  void audioContext.resume();
   let cursor = audioContext.currentTime;
 
   for (const tone of tones) {
@@ -464,6 +578,53 @@ function playToneSequence(
     cursor += tone.duration;
   }
 }
+
+async function unlockAudio() {
+  const audioContext = getAudioContext();
+
+  if (!audioContext) {
+    return false;
+  }
+
+  await audioContext.resume();
+  playToneSequence([{ frequency: 880, duration: 0.04, gain: 0.025 }]);
+  return audioContext.state === "running";
+}
+
+function getAudioContext() {
+  if (sharedAudioContext) {
+    return sharedAudioContext;
+  }
+
+  const AudioContextConstructor = window.AudioContext ?? window.webkitAudioContext;
+
+  if (!AudioContextConstructor) {
+    return null;
+  }
+
+  sharedAudioContext = new AudioContextConstructor();
+  return sharedAudioContext;
+}
+
+function getWakeLock() {
+  return "wakeLock" in navigator
+    ? (navigator as NavigatorWithWakeLock).wakeLock
+    : undefined;
+}
+
+let sharedAudioContext: AudioContext | null = null;
+
+type WakeLockStatus = "idle" | "requesting" | "active" | "unsupported" | "error";
+
+type WakeLockSentinelLike = EventTarget & {
+  release: () => Promise<void>;
+};
+
+type NavigatorWithWakeLock = Navigator & {
+  wakeLock?: {
+    request: (type: "screen") => Promise<WakeLockSentinelLike>;
+  };
+};
 
 declare global {
   interface Window {

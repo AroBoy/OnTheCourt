@@ -103,9 +103,9 @@ async function main() {
         { organizationId: organization.id, type: "OFFENSIVE_PLAYER", amount: 5 },
         { organizationId: organization.id, type: "REBOUNDER", amount: 5 },
         { organizationId: organization.id, type: "PLAYMAKER", amount: 5 },
-        { organizationId: organization.id, type: "STREAK_3", amount: 10 },
-        { organizationId: organization.id, type: "STREAK_5", amount: 20 },
-        { organizationId: organization.id, type: "STREAK_10", amount: 50 }
+        { organizationId: organization.id, type: "STREAK_3", amount: 3 },
+        { organizationId: organization.id, type: "STREAK_5", amount: 5 },
+        { organizationId: organization.id, type: "STREAK_10", amount: 10 }
       ],
       skipDuplicates: true
     }),

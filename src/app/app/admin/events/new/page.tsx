@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireGroupRole } from "@/domain/authorization/membership";
 import { requireCurrentPlayerContext } from "@/features/app/current-context";
 import { createEventAction } from "@/features/events/actions";
+import { prisma } from "@/db/prisma";
 
 export default async function NewEventPage({
   searchParams
@@ -20,6 +21,10 @@ export default async function NewEventPage({
 
   const defaultStartsAt = getDefaultDateTimeLocal(7);
   const defaultDeadline = getDefaultDateTimeLocal(3);
+  const venues = await prisma.venue.findMany({
+    where: { groupId: group.id },
+    orderBy: { name: "asc" }
+  });
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-md px-4 pb-10 pt-5">
@@ -46,15 +51,51 @@ export default async function NewEventPage({
           />
         </label>
 
-        <label className="block">
-          <span className="text-sm text-slate-300">Lokalizacja</span>
-          <input
-            name="location"
-            defaultValue="Hala Sportowa"
-            required
-            className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
-          />
-        </label>
+        <div className="rounded-md border border-white/10 bg-black/20 p-3">
+          <label className="block">
+            <span className="text-sm text-slate-300">Hala z listy</span>
+            <select
+              name="venueId"
+              defaultValue=""
+              className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+            >
+              <option value="">Nowa hala albo wpis reczny</option>
+              {venues.map((venue) => (
+                <option key={venue.id} value={venue.id}>
+                  {venue.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="mt-3 grid gap-3">
+            <label className="block">
+              <span className="text-sm text-slate-300">Nowa hala</span>
+              <input
+                name="venueName"
+                placeholder="np. Hala Sportowa Marklowice"
+                className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+              />
+            </label>
+            <label className="block">
+              <span className="text-sm text-slate-300">Adres nowej hali</span>
+              <input
+                name="venueAddress"
+                placeholder="np. Wyzwolenia 71, Marklowice"
+                className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+              />
+            </label>
+            <label className="block">
+              <span className="text-sm text-slate-300">Link Google Maps nowej hali</span>
+              <input
+                name="venueMapsUrl"
+                type="url"
+                placeholder="https://maps.app.goo.gl/..."
+                className="mt-1 w-full rounded-md border border-white/10 bg-black/30 px-3 py-3 text-white outline-none focus:border-court-blue"
+              />
+            </label>
+          </div>
+        </div>
 
         <label className="block">
           <span className="text-sm text-slate-300">Data i godzina</span>

@@ -35,7 +35,12 @@ export async function requireCurrentPlayerContext() {
           sport: true
         }
       },
-      attributes: true
+      attributes: true,
+      voteResultsWon: {
+        select: {
+          category: true
+        }
+      }
     },
     orderBy: {
       createdAt: "asc"

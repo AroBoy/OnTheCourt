@@ -6,7 +6,7 @@ import { switchGroupAction } from "@/features/app/group-actions";
 import { getCanManageGroup } from "@/features/app/roles";
 import { requireCurrentPlayerContext } from "@/features/app/current-context";
 import { getDashboardData } from "@/features/dashboard/queries";
-import { createGoogleMapsUrl } from "@/lib/maps";
+import { resolveMapsUrl } from "@/lib/maps";
 
 export default async function AppDashboardPage() {
   const { user, profile, group, organization } = await requireCurrentPlayerContext();
@@ -30,6 +30,8 @@ export default async function AppDashboardPage() {
   const startsAt = nextEvent?.startsAt
     ? new Intl.DateTimeFormat("pl-PL", {
         weekday: "short",
+        day: "2-digit",
+        month: "2-digit",
         hour: "2-digit",
         minute: "2-digit"
       }).format(nextEvent.startsAt)
@@ -40,7 +42,7 @@ export default async function AppDashboardPage() {
         minute: "2-digit"
       }).format(nextEvent.registrationDeadline)
     : null;
-  const nextEventMapsUrl = nextEvent ? createGoogleMapsUrl(nextEvent.location) : null;
+  const nextEventMapsUrl = nextEvent ? resolveMapsUrl(nextEvent.location, nextEvent.locationUrl) : null;
   const profileReady = isProfileReady(profile);
   const attendanceReady =
     myAttendance?.registeredStatus === "GOING" || myAttendance?.registeredStatus === "NOT_GOING";

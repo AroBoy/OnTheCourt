@@ -40,23 +40,40 @@ export default async function GamesPage() {
         ) : (
           events.map((event) => {
           const going = event.attendance.filter((item) => item.registeredStatus === "GOING").length;
+          const startsAt = formatGameDateTime(event.startsAt);
           return (
-            <Link
+            <section
               key={event.id}
-              href={`/app/games/${event.id}`}
-              className="block rounded-lg border border-white/10 bg-white/[0.04] p-4 transition hover:border-court-orange/60"
+              className="rounded-lg border border-white/10 bg-white/[0.04] p-4 transition hover:border-court-orange/60"
             >
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-bold uppercase text-court-orange">{event.status}</p>
                   <h2 className="mt-1 text-xl font-black">{event.title}</h2>
+                  <p className="mt-1 text-sm font-bold text-white">{startsAt}</p>
                   <p className="mt-1 text-sm text-slate-300">{event.location}</p>
                 </div>
                 <p className="rounded-md bg-white/10 px-3 py-2 text-sm font-bold">
                   {going}/{event.maxPlayers}
                 </p>
               </div>
-            </Link>
+              <div className={canManage ? "mt-4 grid grid-cols-2 gap-2" : "mt-4 grid grid-cols-1 gap-2"}>
+                <Link
+                  href={`/app/games/${event.id}`}
+                  className="rounded-md bg-white/10 px-3 py-2 text-center text-sm font-bold"
+                >
+                  Szczegoly
+                </Link>
+                {canManage ? (
+                  <Link
+                    href={`/app/admin/events/${event.id}/edit`}
+                    className="rounded-md border border-white/15 px-3 py-2 text-center text-sm font-bold"
+                  >
+                    Edytuj
+                  </Link>
+                ) : null}
+              </div>
+            </section>
           );
           })
         )}
@@ -64,4 +81,15 @@ export default async function GamesPage() {
       <BottomNav active="GAMES" />
     </main>
   );
+}
+
+function formatGameDateTime(date: Date) {
+  return new Intl.DateTimeFormat("pl-PL", {
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(date);
 }

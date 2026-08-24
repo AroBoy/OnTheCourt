@@ -248,6 +248,7 @@ model Group {
   sport            Sport             @relation(fields: [sportId], references: [id])
   memberships      GroupMembership[]
   playerProfiles   PlayerProfile[]
+  venues           Venue[]
   events           Event[]
   invites          InviteToken[]
   seasons          Season[]
@@ -376,10 +377,12 @@ model PlayerSelfAssessment {
 model Event {
   id                   String      @id @default(cuid())
   groupId              String
+  venueId              String?
   seasonId             String?
   createdById          String
   title                String
   location             String
+  locationUrl          String?
   startsAt             DateTime
   registrationDeadline DateTime?
   maxPlayers           Int
@@ -390,6 +393,7 @@ model Event {
   updatedAt            DateTime    @updatedAt
 
   group             Group               @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  venue             Venue?              @relation(fields: [venueId], references: [id], onDelete: SetNull)
   season            Season?             @relation(fields: [seasonId], references: [id], onDelete: SetNull)
   createdBy         User                @relation("EventCreator", fields: [createdById], references: [id])
   attendance        Attendance[]
@@ -402,8 +406,25 @@ model Event {
   auditLogs         AuditLog[]
 
   @@index([groupId, startsAt])
+  @@index([venueId])
   @@index([seasonId])
   @@index([status])
+}
+
+model Venue {
+  id        String   @id @default(cuid())
+  groupId   String
+  name      String
+  address   String?
+  mapsUrl   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  group  Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  events Event[]
+
+  @@unique([groupId, name])
+  @@index([groupId])
 }
 
 model Attendance {
