@@ -3,32 +3,39 @@
 import { type DragEvent, useMemo, useState, useTransition } from "react";
 import type { PositionCode, TeamCode } from "@prisma/client";
 
-type RosterPlayer = {
+type RosterMember = {
   id: string;
+  kind: "PLAYER" | "GUEST";
   displayName: string;
   currentMmr: number;
   jerseyNumber: number | null;
   preferredPosition: PositionCode | null;
   secondaryPosition: PositionCode | null;
+  skillLevel?: number | null;
+  note?: string | null;
 };
 
 type RosterTeam = {
   id: string;
   code: TeamCode;
   name: string;
-  members: RosterPlayer[];
+  members: RosterMember[];
 };
+
+type RosterTarget = TeamCode | "RESERVE";
 
 export function TeamRoster({
   eventId,
   teams,
   unassignedPlayers,
-  canManage
+  canManage,
+  deleteGuestAction
 }: {
   eventId: string;
   teams: RosterTeam[];
-  unassignedPlayers: RosterPlayer[];
+  unassignedPlayers: RosterMember[];
   canManage: boolean;
+  deleteGuestAction?: (formData: FormData) => void | Promise<void>;
 }) {
   const [localTeams, setLocalTeams] = useState(teams);
   const [localUnassignedPlayers, setLocalUnassignedPlayers] = useState(unassignedPlayers);
@@ -40,31 +47,41 @@ export function TeamRoster({
   const blackMmr = sumMmr(blackTeam?.members ?? []);
   const mmrDiff = Math.abs(whiteMmr - blackMmr);
 
-  function movePlayer(playerId: string, targetCode: TeamCode) {
-    if (!canManage || targetCode !== "WHITE" && targetCode !== "BLACK") {
+  function moveMember(memberId: string, targetCode: RosterTarget) {
+    if (!canManage || !["WHITE", "BLACK", "RESERVE"].includes(targetCode)) {
       return;
     }
 
-    const player = [...localTeams.flatMap((team) => team.members), ...localUnassignedPlayers].find(
-      (item) => item.id === playerId
+    const member = [...localTeams.flatMap((team) => team.members), ...localUnassignedPlayers].find(
+      (item) => item.id === memberId
     );
 
-    if (!player) {
+    if (!member) {
       return;
     }
 
-    setLocalTeams((currentTeams) =>
-      ensureMainTeams(currentTeams).map((team) => ({
-        ...team,
-        members:
-          team.code === targetCode
-            ? upsertPlayer(team.members.filter((member) => member.id !== playerId), player)
-            : team.members.filter((member) => member.id !== playerId)
-      }))
-    );
-    setLocalUnassignedPlayers((currentPlayers) =>
-      currentPlayers.filter((item) => item.id !== playerId)
-    );
+    if (targetCode === "RESERVE") {
+      setLocalTeams((currentTeams) =>
+        ensureMainTeams(currentTeams).map((team) => ({
+          ...team,
+          members: team.members.filter((item) => item.id !== memberId)
+        }))
+      );
+      setLocalUnassignedPlayers((currentPlayers) => upsertMember(currentPlayers, member));
+    } else {
+      setLocalTeams((currentTeams) =>
+        ensureMainTeams(currentTeams).map((team) => ({
+          ...team,
+          members:
+            team.code === targetCode
+              ? upsertMember(team.members.filter((item) => item.id !== memberId), member)
+              : team.members.filter((item) => item.id !== memberId)
+        }))
+      );
+      setLocalUnassignedPlayers((currentPlayers) =>
+        currentPlayers.filter((item) => item.id !== memberId)
+      );
+    }
 
     startTransition(async () => {
       const response = await fetch(`/api/events/${eventId}/teams/move`, {
@@ -73,7 +90,7 @@ export function TeamRoster({
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          playerProfileId: playerId,
+          ...(member.kind === "PLAYER" ? { playerProfileId: memberId } : { guestId: memberId }),
           teamCode: targetCode
         })
       });
@@ -102,10 +119,12 @@ export function TeamRoster({
         {visibleTeams.map((team) => (
           <TeamColumn
             key={team.code}
+            eventId={eventId}
             team={team}
             canManage={canManage}
-            onMove={movePlayer}
+            onMove={moveMember}
             otherTeamCode={team.code === "WHITE" ? "BLACK" : "WHITE"}
+            deleteGuestAction={deleteGuestAction}
           />
         ))}
       </div>
@@ -118,18 +137,20 @@ export function TeamRoster({
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2 landscape:grid-cols-2">
             {localUnassignedPlayers.map((player) => (
-              <PlayerRow
+              <MemberRow
                 key={player.id}
-                player={player}
+                member={player}
                 canManage={canManage}
                 draggable
-                onDragStart={(playerId, event) => {
-                  event.dataTransfer.setData("text/plain", playerId);
+                onDragStart={(memberId, event) => {
+                  event.dataTransfer.setData("text/plain", memberId);
                 }}
                 actionLabel="Do bialych"
                 secondaryActionLabel="Do czarnych"
-                onAction={() => movePlayer(player.id, "WHITE")}
-                onSecondaryAction={() => movePlayer(player.id, "BLACK")}
+                onAction={() => moveMember(player.id, "WHITE")}
+                onSecondaryAction={() => moveMember(player.id, "BLACK")}
+                eventId={eventId}
+                deleteGuestAction={deleteGuestAction}
               />
             ))}
           </div>
@@ -140,15 +161,19 @@ export function TeamRoster({
 }
 
 function TeamColumn({
+  eventId,
   team,
   canManage,
   onMove,
-  otherTeamCode
+  otherTeamCode,
+  deleteGuestAction
 }: {
+  eventId: string;
   team: RosterTeam;
   canManage: boolean;
-  onMove: (playerId: string, targetCode: TeamCode) => void;
+  onMove: (playerId: string, targetCode: RosterTarget) => void;
   otherTeamCode: TeamCode;
+  deleteGuestAction?: (formData: FormData) => void | Promise<void>;
 }) {
   const isWhite = team.code === "WHITE";
 
@@ -185,16 +210,20 @@ function TeamColumn({
       </div>
       <div className="mt-3 space-y-2">
         {team.members.map((player) => (
-          <PlayerRow
+          <MemberRow
             key={player.id}
-            player={player}
+            member={player}
             canManage={canManage}
             draggable
-            onDragStart={(playerId, event) => {
-              event.dataTransfer.setData("text/plain", playerId);
+            onDragStart={(memberId, event) => {
+              event.dataTransfer.setData("text/plain", memberId);
             }}
             actionLabel={otherTeamCode === "WHITE" ? "Do białych" : "Do czarnych"}
+            reserveActionLabel="Rezerwa"
             onAction={() => onMove(player.id, otherTeamCode)}
+            onReserveAction={() => onMove(player.id, "RESERVE")}
+            eventId={eventId}
+            deleteGuestAction={deleteGuestAction}
           />
         ))}
         {team.members.length === 0 ? (
@@ -207,37 +236,57 @@ function TeamColumn({
   );
 }
 
-function PlayerRow({
-  player,
+function MemberRow({
+  member,
   canManage,
   draggable = false,
   actionLabel,
   secondaryActionLabel,
+  reserveActionLabel,
   onAction,
   onSecondaryAction,
-  onDragStart
+  onReserveAction,
+  onDragStart,
+  eventId,
+  deleteGuestAction
 }: {
-  player: RosterPlayer;
+  member: RosterMember;
   canManage: boolean;
   draggable?: boolean;
   actionLabel?: string;
   secondaryActionLabel?: string;
+  reserveActionLabel?: string;
   onAction?: () => void;
   onSecondaryAction?: () => void;
+  onReserveAction?: () => void;
   onDragStart?: (playerId: string, event: DragEvent<HTMLDivElement>) => void;
+  eventId: string;
+  deleteGuestAction?: (formData: FormData) => void | Promise<void>;
 }) {
   return (
     <div
       draggable={canManage && draggable}
-      onDragStart={(event) => onDragStart?.(player.id, event)}
+      onDragStart={(event) => onDragStart?.(member.id, event)}
       className="rounded-md border border-white/10 bg-black/25 px-3 py-2"
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between landscape:flex-row landscape:items-center landscape:justify-between">
         <div className="min-w-0">
-          <p className="truncate font-bold">{player.displayName}</p>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="truncate font-bold">{member.displayName}</p>
+            {member.kind === "GUEST" ? (
+              <span className="shrink-0 rounded border border-amber-300/40 bg-amber-300/10 px-1.5 py-0.5 text-[10px] font-black text-amber-100">
+                GOSC
+              </span>
+            ) : null}
+          </div>
           <p className="text-xs text-slate-400">
-            #{player.jerseyNumber ?? "--"} · {formatPositions(player)} · MMR {player.currentMmr}
+            {member.kind === "GUEST"
+              ? `Poziom ${member.skillLevel ?? "--"} · bez MMR`
+              : `#${member.jerseyNumber ?? "--"} · ${formatPositions(member)} · MMR ${member.currentMmr}`}
           </p>
+          {member.kind === "GUEST" && member.note ? (
+            <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">{member.note}</p>
+          ) : null}
         </div>
         {canManage && actionLabel && onAction ? (
           <div className="flex shrink-0 flex-wrap items-center gap-1">
@@ -256,6 +305,27 @@ function PlayerRow({
               >
                 {secondaryActionLabel}
               </button>
+            ) : null}
+            {reserveActionLabel && onReserveAction ? (
+              <button
+                type="button"
+                onClick={onReserveAction}
+                className="rounded-md border border-amber-300/30 px-2 py-1 text-xs font-bold text-amber-100"
+              >
+                {reserveActionLabel}
+              </button>
+            ) : null}
+            {member.kind === "GUEST" && deleteGuestAction ? (
+              <form action={deleteGuestAction}>
+                <input type="hidden" name="eventId" value={eventId} />
+                <input type="hidden" name="guestId" value={member.id} />
+                <button
+                  type="submit"
+                  className="rounded-md border border-red-300/30 px-2 py-1 text-xs font-bold text-red-100"
+                >
+                  Usun
+                </button>
+              </form>
             ) : null}
           </div>
         ) : null}
@@ -281,18 +351,18 @@ function ensureMainTeams(teams: RosterTeam[]) {
   return [white, black];
 }
 
-function upsertPlayer(players: RosterPlayer[], player: RosterPlayer) {
-  if (players.some((item) => item.id === player.id)) {
-    return players;
+function upsertMember(members: RosterMember[], member: RosterMember) {
+  if (members.some((item) => item.id === member.id)) {
+    return members;
   }
 
-  return [...players, player].sort((left, right) => right.currentMmr - left.currentMmr);
+  return [...members, member].sort((left, right) => right.currentMmr - left.currentMmr);
 }
 
-function sumMmr(players: RosterPlayer[]) {
-  return players.reduce((sum, player) => sum + player.currentMmr, 0);
+function sumMmr(members: RosterMember[]) {
+  return members.reduce((sum, member) => sum + member.currentMmr, 0);
 }
 
-function formatPositions(player: RosterPlayer) {
-  return [player.preferredPosition, player.secondaryPosition].filter(Boolean).join("/") || "--";
+function formatPositions(member: RosterMember) {
+  return [member.preferredPosition, member.secondaryPosition].filter(Boolean).join("/") || "--";
 }

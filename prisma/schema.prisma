@@ -399,6 +399,7 @@ model Event {
   attendance        Attendance[]
   attendanceHistory AttendanceHistory[]
   teams             Team[]
+  guests            EventGuest[]
   matches           Match[]
   voteSessions      VoteSession[]
   gameHighlights    GameHighlight[]
@@ -475,6 +476,7 @@ model Team {
 
   event              Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
   members            TeamMember[]
+  guests             EventGuest[]
   matchesAsTeamA     Match[]            @relation("MatchTeamA")
   matchesAsTeamB     Match[]            @relation("MatchTeamB")
   matchParticipations MatchParticipant[]
@@ -496,6 +498,25 @@ model TeamMember {
 
   @@unique([teamId, playerProfileId])
   @@index([playerProfileId])
+}
+
+model EventGuest {
+  id              String   @id @default(cuid())
+  eventId         String
+  teamId          String?
+  displayName     String
+  skillLevel      Int?
+  note            String?
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  event               Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team                Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  voteChoicesReceived VoteChoice[] @relation("VoteGuestNominee")
+
+  @@index([eventId])
+  @@index([teamId])
 }
 
 model Match {
@@ -639,16 +660,19 @@ model VoteChoice {
   voteSessionId    String
   category         VoteCategory
   voterProfileId   String
-  nomineeProfileId String
+  nomineeProfileId String?
+  nomineeGuestId   String?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
   voteSession VoteSession   @relation(fields: [voteSessionId], references: [id], onDelete: Cascade)
   voter       PlayerProfile @relation("VoteVoter", fields: [voterProfileId], references: [id], onDelete: Cascade)
-  nominee     PlayerProfile @relation("VoteNominee", fields: [nomineeProfileId], references: [id], onDelete: Cascade)
+  nominee     PlayerProfile? @relation("VoteNominee", fields: [nomineeProfileId], references: [id], onDelete: Cascade)
+  nomineeGuest EventGuest?   @relation("VoteGuestNominee", fields: [nomineeGuestId], references: [id], onDelete: Cascade)
 
   @@unique([voteSessionId, category, voterProfileId])
   @@index([voteSessionId, category, nomineeProfileId])
+  @@index([voteSessionId, category, nomineeGuestId])
 }
 
 model VoteResult {

@@ -10,7 +10,11 @@ import { GameTabSwipe } from "@/features/events/game-tab-swipe";
 import { getCanManageGroup } from "@/features/app/roles";
 import { finishEventAction } from "@/features/events/actions";
 import { ScoreboardPanel } from "@/features/scoreboard/scoreboard-panel";
-import { generateEventTeamsAction } from "@/features/teams/actions";
+import {
+  addEventGuestAction,
+  deleteEventGuestAction,
+  generateEventTeamsAction
+} from "@/features/teams/actions";
 import { TeamRoster } from "@/features/teams/team-roster";
 import {
   claimHallContributionXpAction,
@@ -43,6 +47,8 @@ export default async function EventPage({
     match?: string;
     hallPaid?: string;
     updated?: string;
+    guest?: string;
+    guestRemoved?: string;
   }>;
 }) {
   const { eventId } = await params;
@@ -76,6 +82,11 @@ export default async function EventPage({
             sortOrder: "asc"
           }
         },
+        guests: {
+          orderBy: {
+            createdAt: "asc"
+          }
+        },
         matches: {
           where: {
             status: {
@@ -97,7 +108,8 @@ export default async function EventPage({
           include: {
             choices: {
               include: {
-                nominee: true
+                nominee: true,
+                nomineeGuest: true
               }
             },
             results: {
@@ -149,13 +161,24 @@ export default async function EventPage({
   const voteSummariesByCategory = new Map(
     voteCategories.map((category) => {
       const choices = voteSession?.choices.filter((choice) => choice.category === category.value) ?? [];
-      const counts = new Map<string, { name: string; count: number }>();
+      const counts = new Map<string, { name: string; count: number; kind: "PLAYER" | "GUEST" }>();
 
       for (const choice of choices) {
-        const existing = counts.get(choice.nomineeProfileId);
-        counts.set(choice.nomineeProfileId, {
-          name: choice.nominee.displayName,
-          count: (existing?.count ?? 0) + 1
+        const nomineeKey = choice.nomineeProfileId
+          ? `player:${choice.nomineeProfileId}`
+          : choice.nomineeGuestId
+            ? `guest:${choice.nomineeGuestId}`
+            : null;
+
+        if (!nomineeKey) {
+          continue;
+        }
+
+        const existing = counts.get(nomineeKey);
+        counts.set(nomineeKey, {
+          name: choice.nominee?.displayName ?? choice.nomineeGuest?.displayName ?? "Nieznany",
+          count: (existing?.count ?? 0) + 1,
+          kind: choice.nomineeGuestId ? "GUEST" : "PLAYER"
         });
       }
 
@@ -174,29 +197,76 @@ export default async function EventPage({
   const assignedPlayerIds = new Set(
     event.teams.flatMap((team) => team.members.map((member) => member.playerProfileId))
   );
+  const assignedGuestIds = new Set(
+    event.guests.filter((guest) => guest.teamId).map((guest) => guest.id)
+  );
   const rosterTeams = event.teams.map((team) => ({
     id: team.id,
     code: team.code,
     name: team.name,
-    members: team.members.map((member) => ({
-      id: member.playerProfile.id,
-      displayName: member.playerProfile.displayName,
-      currentMmr: member.playerProfile.currentMmr,
-      jerseyNumber: member.playerProfile.jerseyNumber,
-      preferredPosition: member.playerProfile.preferredPosition,
-      secondaryPosition: member.playerProfile.secondaryPosition
-    }))
+    members: [
+      ...team.members.map((member) => ({
+        id: member.playerProfile.id,
+        kind: "PLAYER" as const,
+        displayName: member.playerProfile.displayName,
+        currentMmr: member.playerProfile.currentMmr,
+        jerseyNumber: member.playerProfile.jerseyNumber,
+        preferredPosition: member.playerProfile.preferredPosition,
+        secondaryPosition: member.playerProfile.secondaryPosition,
+        skillLevel: null,
+        note: null
+      })),
+      ...event.guests
+        .filter((guest) => guest.teamId === team.id)
+        .map((guest) => ({
+          id: guest.id,
+          kind: "GUEST" as const,
+          displayName: guest.displayName,
+          currentMmr: 0,
+          jerseyNumber: null,
+          preferredPosition: null,
+          secondaryPosition: null,
+          skillLevel: guest.skillLevel,
+          note: guest.note
+        }))
+    ]
   }));
   const unassignedPlayers = going
     .filter((item) => !assignedPlayerIds.has(item.playerProfileId))
     .map((item) => ({
       id: item.playerProfile.id,
+      kind: "PLAYER" as const,
       displayName: item.playerProfile.displayName,
       currentMmr: item.playerProfile.currentMmr,
       jerseyNumber: item.playerProfile.jerseyNumber,
       preferredPosition: item.playerProfile.preferredPosition,
-      secondaryPosition: item.playerProfile.secondaryPosition
+      secondaryPosition: item.playerProfile.secondaryPosition,
+      skillLevel: null,
+      note: null
     }));
+  const unassignedGuests = event.guests
+    .filter((guest) => !assignedGuestIds.has(guest.id))
+    .map((guest) => ({
+      id: guest.id,
+      kind: "GUEST" as const,
+      displayName: guest.displayName,
+      currentMmr: 0,
+      jerseyNumber: null,
+      preferredPosition: null,
+      secondaryPosition: null,
+      skillLevel: guest.skillLevel,
+      note: guest.note
+    }));
+  const voteNominees = [
+    ...nominees.map((item) => ({
+      value: `player:${item.playerProfileId}`,
+      label: item.playerProfile.displayName
+    })),
+    ...event.guests.map((guest) => ({
+      value: `guest:${guest.id}`,
+      label: `${guest.displayName} (gosc)`
+    }))
+  ];
   const selectedTab = resolveSelectedTab(paramsData?.tab, event.status);
   const activeMatch =
     event.matches.find((match) => match.id === paramsData?.match) ?? event.matches[0] ?? null;
@@ -282,7 +352,18 @@ export default async function EventPage({
             <span className="text-sm text-slate-400">MMR {item.playerProfile.currentMmr}</span>
           </div>
         ))}
+        {event.guests.map((guest) => (
+          <div key={guest.id} className="flex items-center justify-between rounded-md border border-amber-300/20 bg-amber-300/10 px-3 py-2">
+            <span className="font-bold">{guest.displayName}</span>
+            <span className="text-sm text-amber-100">GOSC · {guest.skillLevel ?? "--"}</span>
+          </div>
+        ))}
       </div>
+      {event.guests.length > 0 ? (
+        <p className="mt-2 text-xs text-slate-500">
+          Goscie sa dodani tylko do tej gry i nie maja XP/MMR.
+        </p>
+      ) : null}
     </section>
   );
   const organizerPanel =
@@ -332,26 +413,88 @@ export default async function EventPage({
     ) : null;
   const lineupsPanel = (
     <>
-      {canManage && going.length >= 2 ? (
+      {canManage && going.length + event.guests.length >= 2 ? (
         <section className="mt-5 rounded-lg border border-court-blue/30 bg-court-blue/10 p-4">
           <p className="text-sm font-bold text-blue-100">Panel skladow</p>
           <p className="mt-1 text-sm text-slate-300">
-            Propozycja dzieli graczy rowno, minimalizuje roznice MMR i rozdziela centrow C.
+            Propozycja dzieli graczy i gosci rowno, minimalizuje roznice sily skladow i rozdziela centrow C.
           </p>
           <form action={generateEventTeamsAction} className="mt-4">
             <input type="hidden" name="eventId" value={event.id} />
             <button className="w-full rounded-md bg-court-blue px-4 py-3 font-bold text-black">
-              Zaproponuj sklady
+              Podziel sklady
             </button>
           </form>
         </section>
       ) : null}
-      {event.teams.length > 0 ? (
+      {canManage && event.status !== "FINISHED" && event.status !== "CANCELLED" ? (
+        <section className="mt-5 rounded-lg border border-amber-300/30 bg-amber-300/10 p-4">
+          <p className="text-sm font-bold text-amber-100">Gosc jednorazowy</p>
+          <p className="mt-1 text-sm text-slate-300">
+            Dodaj osobe bez konta tylko do tej gry. Gosc nie liczy sie do MMR, XP ani profilu.
+          </p>
+          <form action={addEventGuestAction} className="mt-4 grid gap-3">
+            <input type="hidden" name="eventId" value={event.id} />
+            <label className="block">
+              <span className="text-xs font-bold uppercase text-slate-400">Ksywa</span>
+              <input
+                name="displayName"
+                required
+                maxLength={60}
+                placeholder="np. Bartek od Kuby"
+                className="mt-1 w-full rounded-md border border-white/10 bg-black/40 px-3 py-3 text-white outline-none focus:border-amber-200"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-xs font-bold uppercase text-slate-400">Poziom</span>
+                <select
+                  name="skillLevel"
+                  defaultValue="3"
+                  className="mt-1 w-full rounded-md border border-white/10 bg-black/40 px-3 py-3 text-white outline-none focus:border-amber-200"
+                >
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs font-bold uppercase text-slate-400">Sklad</span>
+                <select
+                  name="teamCode"
+                  defaultValue="UNASSIGNED"
+                  className="mt-1 w-full rounded-md border border-white/10 bg-black/40 px-3 py-3 text-white outline-none focus:border-amber-200"
+                >
+                  <option value="UNASSIGNED">Bez</option>
+                  <option value="WHITE">Biali</option>
+                  <option value="BLACK">Czarni</option>
+                </select>
+              </label>
+            </div>
+            <label className="block">
+              <span className="text-xs font-bold uppercase text-slate-400">Notatka</span>
+              <input
+                name="note"
+                maxLength={160}
+                placeholder="opcjonalnie"
+                className="mt-1 w-full rounded-md border border-white/10 bg-black/40 px-3 py-3 text-white outline-none focus:border-amber-200"
+              />
+            </label>
+            <button className="rounded-md bg-amber-300 px-4 py-3 font-bold text-black">
+              Dodaj goscia
+            </button>
+          </form>
+        </section>
+      ) : null}
+      {event.teams.length > 0 || event.guests.length > 0 ? (
         <TeamRoster
           eventId={event.id}
           teams={rosterTeams}
-          unassignedPlayers={unassignedPlayers}
+          unassignedPlayers={[...unassignedPlayers, ...unassignedGuests]}
           canManage={canManage}
+          deleteGuestAction={deleteEventGuestAction}
         />
       ) : (
         <section className="mt-5 rounded-lg border border-white/10 bg-white/[0.04] p-4">
@@ -442,7 +585,7 @@ export default async function EventPage({
             <p className="mt-4 text-sm text-slate-300">
               Glosowac moga tylko gracze zapisani jako GRAM w tej grze.
             </p>
-          ) : nominees.length === 0 ? (
+          ) : voteNominees.length === 0 ? (
             <p className="mt-4 text-sm text-slate-300">
               Do ocen potrzeba przynajmniej dwoch uczestnikow.
             </p>
@@ -451,6 +594,11 @@ export default async function EventPage({
               <input type="hidden" name="eventId" value={event.id} />
               {voteCategories.map((category) => {
                 const selectedChoice = choicesByCategory.get(category.value);
+                const selectedValue = selectedChoice?.nomineeProfileId
+                  ? `player:${selectedChoice.nomineeProfileId}`
+                  : selectedChoice?.nomineeGuestId
+                    ? `guest:${selectedChoice.nomineeGuestId}`
+                    : "";
 
                 return (
                   <div
@@ -465,16 +613,16 @@ export default async function EventPage({
                       </span>
                       <select
                         name={category.value}
-                        defaultValue={selectedChoice?.nomineeProfileId ?? ""}
+                        defaultValue={selectedValue}
                         required
                         className="mt-3 w-full rounded-md border border-white/10 bg-black/40 px-3 py-3 text-white outline-none focus:border-court-blue"
                       >
                         <option value="" disabled>
                           Wybierz gracza
                         </option>
-                        {nominees.map((item) => (
-                          <option key={item.playerProfileId} value={item.playerProfileId}>
-                            {item.playerProfile.displayName}
+                        {voteNominees.map((item) => (
+                          <option key={item.value} value={item.value}>
+                            {item.label}
                           </option>
                         ))}
                       </select>
@@ -520,6 +668,7 @@ export default async function EventPage({
               const result = resultsByCategory.get(category.value);
               const summary = voteSummariesByCategory.get(category.value);
               const winnerLabel = formatWinnersLabel(summary?.winners ?? []);
+              const hasPlayerWinner = summary?.winners.some((winner) => winner.kind === "PLAYER") ?? false;
 
               return (
                 <div
@@ -534,10 +683,10 @@ export default async function EventPage({
                   </div>
                   <div className="text-right">
                     <p className="rounded-md bg-amber-300 px-3 py-2 text-sm font-black text-black">
-                      +{summary && summary.winners.length > 0 ? category.reward : 0} XP
+                      +{hasPlayerWinner ? category.reward : 0} XP
                     </p>
                     <p className="mt-1 text-xs font-bold text-amber-100">
-                      +{summary && summary.winners.length > 0 ? category.mmrReward : 0} MMR
+                      +{hasPlayerWinner ? category.mmrReward : 0} MMR
                     </p>
                   </div>
                 </div>
@@ -603,6 +752,16 @@ export default async function EventPage({
       {paramsData?.teams ? (
         <div className="mt-5 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-2 text-sm text-green-100">
           Sklady zapisane.
+        </div>
+      ) : null}
+      {paramsData?.guest ? (
+        <div className="mt-5 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-2 text-sm text-green-100">
+          Gosc dodany do tej gry.
+        </div>
+      ) : null}
+      {paramsData?.guestRemoved ? (
+        <div className="mt-5 rounded-md border border-court-green/40 bg-court-green/10 px-3 py-2 text-sm text-green-100">
+          Gosc usuniety z tej gry.
         </div>
       ) : null}
 
@@ -724,16 +883,20 @@ function AdminFlowItem({ active, children }: { active: boolean; children: ReactN
   );
 }
 
-function formatWinnersLabel(winners: Array<{ name: string; count: number }>) {
+function formatWinnersLabel(winners: Array<{ name: string; count: number; kind: "PLAYER" | "GUEST" }>) {
   if (winners.length === 0) {
     return "Brak glosow";
   }
 
   if (winners.length === 1) {
-    return winners[0].name;
+    return formatWinnerName(winners[0]);
   }
 
-  return `Remis: ${winners.map((winner) => winner.name).join(", ")}`;
+  return `Remis: ${winners.map(formatWinnerName).join(", ")}`;
+}
+
+function formatWinnerName(winner: { name: string; kind: "PLAYER" | "GUEST" }) {
+  return winner.kind === "GUEST" ? `${winner.name} (gosc)` : winner.name;
 }
 
 function resolveSelectedTab(tab: string | undefined, status: "OPEN" | "CLOSED" | "PLAYING" | "FINISHED" | "CANCELLED") {

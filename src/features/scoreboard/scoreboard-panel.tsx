@@ -524,16 +524,17 @@ function playArenaHorn(kind: "start" | "end") {
 
   void audioContext.resume();
   const start = audioContext.currentTime;
-  const duration = kind === "start" ? 0.55 : 1.35;
+  const duration = kind === "start" ? 0.55 : 5;
   const baseFrequency = kind === "start" ? 220 : 185;
+  const peakGain = kind === "start" ? 0.16 : 0.58;
   const masterGain = audioContext.createGain();
   const filter = audioContext.createBiquadFilter();
 
   filter.type = "lowpass";
   filter.frequency.setValueAtTime(kind === "start" ? 900 : 620, start);
   masterGain.gain.setValueAtTime(0.0001, start);
-  masterGain.gain.exponentialRampToValueAtTime(kind === "start" ? 0.16 : 0.22, start + 0.04);
-  masterGain.gain.setValueAtTime(kind === "start" ? 0.16 : 0.22, start + duration - 0.12);
+  masterGain.gain.exponentialRampToValueAtTime(peakGain, start + 0.04);
+  masterGain.gain.setValueAtTime(peakGain, start + duration - 0.12);
   masterGain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   filter.connect(masterGain);
   masterGain.connect(audioContext.destination);

@@ -7,9 +7,9 @@ export type TeamCandidate = {
   secondaryPosition: PositionCode | null;
 };
 
-export type BalancedTeams = {
-  white: TeamCandidate[];
-  black: TeamCandidate[];
+export type BalancedTeams<TCandidate extends TeamCandidate = TeamCandidate> = {
+  white: TCandidate[];
+  black: TCandidate[];
   score: {
     whiteMmr: number;
     blackMmr: number;
@@ -21,7 +21,9 @@ export type BalancedTeams = {
 
 const positions: PositionCode[] = ["PG", "SG", "SF", "PF", "C"];
 
-export function balanceTeams(candidates: TeamCandidate[]): BalancedTeams {
+export function balanceTeams<TCandidate extends TeamCandidate>(
+  candidates: TCandidate[]
+): BalancedTeams<TCandidate> {
   const sortedCandidates = [...candidates].sort((left, right) => right.currentMmr - left.currentMmr);
   const whiteSize = Math.ceil(sortedCandidates.length / 2);
   const totalMmr = sortedCandidates.reduce((sum, candidate) => sum + candidate.currentMmr, 0);

@@ -1,18 +1,24 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
+import { LoginIntro } from "@/components/intro/login-intro";
 import { prisma } from "@/db/prisma";
 import { acceptInviteAction } from "@/features/invites/join-actions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { hashToken } from "@/lib/auth/tokens";
+
+const loginIntroCookie = "otc_login_intro";
 
 export default async function JoinPage({
   params,
   searchParams
 }: {
   params: Promise<{ token: string }>;
-  searchParams?: Promise<{ error?: string }>;
+  searchParams?: Promise<{ error?: string; intro?: string }>;
 }) {
   const { token } = await params;
   const query = await searchParams;
+  const cookieStore = await cookies();
+  const showLoginIntro = query?.intro === "login" || cookieStore.get(loginIntroCookie)?.value === "1";
   const user = await getCurrentUser();
   const invite = await prisma.inviteToken.findUnique({
     where: { tokenHash: hashToken(token) },
@@ -30,6 +36,7 @@ export default async function JoinPage({
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-8">
+      <LoginIntro active={showLoginIntro} />
       <section className="rounded-lg border border-white/10 bg-white/[0.04] p-5 shadow-2xl">
         <p className="text-sm font-semibold uppercase tracking-wide text-court-orange">On The Court</p>
         <h1 className="mt-3 text-3xl font-black">Zaproszenie do gry</h1>

@@ -18,18 +18,25 @@ const voteCategories = [
 
 const maxVoteMmrAwardPerEvent = 30;
 
-const voteSchema = z.object({
-  eventId: z.string().min(1),
-  category: z.enum([
-    "GAME_MVP",
-    "BEST_DEFENDER",
-    "TEAM_PLAYER",
-    "OFFENSIVE_PLAYER",
-    "REBOUNDER",
-    "PLAYMAKER"
-  ]),
-  nomineeProfileId: z.string().min(1)
-});
+const voteSchema = z
+  .object({
+    eventId: z.string().min(1),
+    category: z.enum([
+      "GAME_MVP",
+      "BEST_DEFENDER",
+      "TEAM_PLAYER",
+      "OFFENSIVE_PLAYER",
+      "REBOUNDER",
+      "PLAYMAKER"
+    ]),
+    nomineeId: z.string().min(1).optional(),
+    nomineeProfileId: z.string().min(1).optional()
+  })
+  .transform((value) => ({
+    eventId: value.eventId,
+    category: value.category,
+    nomineeId: value.nomineeId ?? value.nomineeProfileId ?? ""
+  }));
 
 const allVotesSchema = z.object({
   eventId: z.string().min(1),
@@ -41,6 +48,10 @@ const allVotesSchema = z.object({
   REBOUNDER: z.string().min(1),
   PLAYMAKER: z.string().min(1)
 });
+
+type NomineeSelection =
+  | { kind: "PLAYER"; id: string }
+  | { kind: "GUEST"; id: string };
 
 const finalizeVotingSchema = z.object({
   eventId: z.string().min(1)
@@ -61,7 +72,8 @@ export async function submitVoteAction(formData: FormData) {
       status: "FINISHED"
     },
     include: {
-      attendance: true
+      attendance: true,
+      guests: true
     }
   });
 
@@ -69,21 +81,25 @@ export async function submitVoteAction(formData: FormData) {
     throw new Error("Finished event not found.");
   }
 
+  const nominee = parseNomineeValue(parsed.nomineeId);
   const voterPlayed = event.attendance.some(
     (attendance) =>
       attendance.playerProfileId === profile.id && attendance.registeredStatus === "GOING"
   );
-  const nomineePlayed = event.attendance.some(
-    (attendance) =>
-      attendance.playerProfileId === parsed.nomineeProfileId &&
-      attendance.registeredStatus === "GOING"
-  );
+  const nomineePlayed =
+    nominee.kind === "PLAYER"
+      ? event.attendance.some(
+          (attendance) =>
+            attendance.playerProfileId === nominee.id &&
+            attendance.registeredStatus === "GOING"
+        )
+      : event.guests.some((guest) => guest.id === nominee.id);
 
   if (!voterPlayed) {
     throw new Error("Only players from this game can vote.");
   }
 
-  if (!nomineePlayed || parsed.nomineeProfileId === profile.id) {
+  if (!nomineePlayed || nominee.kind === "PLAYER" && nominee.id === profile.id) {
     throw new Error("Invalid nominee.");
   }
 
@@ -129,13 +145,15 @@ export async function submitVoteAction(formData: FormData) {
         }
       },
       update: {
-        nomineeProfileId: parsed.nomineeProfileId
+        nomineeProfileId: nominee.kind === "PLAYER" ? nominee.id : null,
+        nomineeGuestId: nominee.kind === "GUEST" ? nominee.id : null
       },
       create: {
         voteSessionId: voteSession.id,
         category: parsed.category,
         voterProfileId: profile.id,
-        nomineeProfileId: parsed.nomineeProfileId
+        nomineeProfileId: nominee.kind === "PLAYER" ? nominee.id : null,
+        nomineeGuestId: nominee.kind === "GUEST" ? nominee.id : null
       }
     });
 
@@ -193,7 +211,8 @@ export async function submitAllVotesAction(formData: FormData) {
       status: "FINISHED"
     },
     include: {
-      attendance: true
+      attendance: true,
+      guests: true
     }
   });
 
@@ -206,15 +225,20 @@ export async function submitAllVotesAction(formData: FormData) {
       .filter((attendance) => attendance.registeredStatus === "GOING")
       .map((attendance) => attendance.playerProfileId)
   );
+  const guestIds = new Set(event.guests.map((guest) => guest.id));
 
   if (!goingProfileIds.has(profile.id)) {
     throw new Error("Only players from this game can vote.");
   }
 
   for (const definition of voteCategories) {
-    const nomineeProfileId = parsed[definition.category];
+    const nominee = parseNomineeValue(parsed[definition.category]);
 
-    if (!goingProfileIds.has(nomineeProfileId) || nomineeProfileId === profile.id) {
+    if (nominee.kind === "PLAYER" && (!goingProfileIds.has(nominee.id) || nominee.id === profile.id)) {
+      throw new Error("Invalid nominee.");
+    }
+
+    if (nominee.kind === "GUEST" && !guestIds.has(nominee.id)) {
       throw new Error("Invalid nominee.");
     }
   }
@@ -253,7 +277,7 @@ export async function submitAllVotesAction(formData: FormData) {
     const voteCastXp = xpRule?.active ? xpRule.amount : 1;
 
     for (const definition of voteCategories) {
-      const nomineeProfileId = parsed[definition.category];
+      const nominee = parseNomineeValue(parsed[definition.category]);
       const existingChoice = await tx.voteChoice.findUnique({
         where: {
           voteSessionId_category_voterProfileId: {
@@ -273,13 +297,15 @@ export async function submitAllVotesAction(formData: FormData) {
           }
         },
         update: {
-          nomineeProfileId
+          nomineeProfileId: nominee.kind === "PLAYER" ? nominee.id : null,
+          nomineeGuestId: nominee.kind === "GUEST" ? nominee.id : null
         },
         create: {
           voteSessionId: voteSession.id,
           category: definition.category,
           voterProfileId: profile.id,
-          nomineeProfileId
+          nomineeProfileId: nominee.kind === "PLAYER" ? nominee.id : null,
+          nomineeGuestId: nominee.kind === "GUEST" ? nominee.id : null
         }
       });
 
@@ -403,6 +429,48 @@ export async function claimHallContributionXpAction(formData: FormData) {
   redirect(`/app/games/${event.id}?tab=ratings&hallPaid=1`);
 }
 
+function parseNomineeValue(value: string): NomineeSelection {
+  if (value.startsWith("guest:")) {
+    return {
+      kind: "GUEST",
+      id: value.slice("guest:".length)
+    };
+  }
+
+  if (value.startsWith("player:")) {
+    return {
+      kind: "PLAYER",
+      id: value.slice("player:".length)
+    };
+  }
+
+  return {
+    kind: "PLAYER",
+    id: value
+  };
+}
+
+function getChoiceNominee(choice: {
+  nomineeProfileId: string | null;
+  nomineeGuestId: string | null;
+}): NomineeSelection | null {
+  if (choice.nomineeProfileId) {
+    return {
+      kind: "PLAYER",
+      id: choice.nomineeProfileId
+    };
+  }
+
+  if (choice.nomineeGuestId) {
+    return {
+      kind: "GUEST",
+      id: choice.nomineeGuestId
+    };
+  }
+
+  return null;
+}
+
 export async function finalizeVotingAction(formData: FormData) {
   const { user, group, organization } = await requireCurrentPlayerContext();
   await requireGroupRole(user.id, group.id, ["OWNER", "ADMIN"]);
@@ -453,16 +521,28 @@ export async function finalizeVotingAction(formData: FormData) {
       const categoryChoices = voteSession.choices.filter(
         (choice) => choice.category === definition.category
       );
-      const counts = new Map<string, number>();
+      const counts = new Map<string, { count: number; kind: "PLAYER" | "GUEST"; id: string }>();
 
       for (const choice of categoryChoices) {
-        counts.set(choice.nomineeProfileId, (counts.get(choice.nomineeProfileId) ?? 0) + 1);
+        const nominee = getChoiceNominee(choice);
+
+        if (!nominee) {
+          continue;
+        }
+
+        const key = `${nominee.kind.toLowerCase()}:${nominee.id}`;
+        counts.set(key, {
+          count: (counts.get(key)?.count ?? 0) + 1,
+          kind: nominee.kind,
+          id: nominee.id
+        });
       }
 
-      const maxVotes = Math.max(0, ...counts.values());
-      const winnerProfileIds = [...counts.entries()]
-        .filter(([, count]) => count === maxVotes && count > 0)
-        .map(([playerProfileId]) => playerProfileId);
+      const maxVotes = Math.max(0, ...[...counts.values()].map((item) => item.count));
+      const winners = [...counts.values()].filter((item) => item.count === maxVotes && item.count > 0);
+      const winnerProfileIds = winners
+        .filter((winner) => winner.kind === "PLAYER")
+        .map((winner) => winner.id);
       const storedWinnerProfileId = winnerProfileIds.length === 1 ? winnerProfileIds[0] : null;
 
       const result = await tx.voteResult.upsert({

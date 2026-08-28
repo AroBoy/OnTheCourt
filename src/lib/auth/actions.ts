@@ -1,10 +1,13 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/db/prisma";
 import { createSession, destroySession } from "@/lib/auth/session";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
+
+const loginIntroCookie = "otc_login_intro";
 
 const registerSchema = z.object({
   name: z.string().min(2).max(80),
@@ -50,13 +53,26 @@ export async function loginAction(formData: FormData) {
   }
 
   await createSession(user.id);
+  await markLoginIntro();
   if (parsed.inviteToken) {
-    redirect(`/join/${encodeURIComponent(parsed.inviteToken)}`);
+    redirect(`/join/${encodeURIComponent(parsed.inviteToken)}?intro=login`);
   }
-  redirect("/app");
+  redirect("/app?intro=login");
 }
 
 export async function logoutAction() {
   await destroySession();
   redirect("/login");
+}
+
+async function markLoginIntro() {
+  const cookieStore = await cookies();
+
+  cookieStore.set(loginIntroCookie, "1", {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: process.env.SESSION_COOKIE_SECURE === "true" || process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60
+  });
 }
