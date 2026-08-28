@@ -12,7 +12,17 @@ export default async function AppDashboardPage() {
   const { user, profile, group, organization } = await requireCurrentPlayerContext();
   const [{ nextEvent, myAttendance }, userGroups, canManage] = await Promise.all([
     getDashboardData(group.id, profile.id, organization.id),
-    getAvailableGroups(user.id),
+    prisma.playerProfile.findMany({
+      where: { userId: user.id },
+      include: {
+        group: {
+          include: {
+            organization: true
+          }
+        }
+      },
+      orderBy: { createdAt: "asc" }
+    }),
     getCanManageGroup(user.id, group.id)
   ]);
   const goingCount =
@@ -220,68 +230,6 @@ export default async function AppDashboardPage() {
       <BottomNav active="HOME" />
     </main>
   );
-}
-
-async function getAvailableGroups(userId: string) {
-  const [profiles, managedOrganizations] = await Promise.all([
-    prisma.playerProfile.findMany({
-      where: { userId },
-      include: {
-        group: {
-          include: {
-            organization: true
-          }
-        }
-      },
-      orderBy: { createdAt: "asc" }
-    }),
-    prisma.organizationMembership.findMany({
-      where: {
-        userId,
-        status: "ACTIVE",
-        role: {
-          in: ["OWNER", "ADMIN"]
-        }
-      },
-      include: {
-        organization: {
-          include: {
-            groups: {
-              where: {
-                status: "ACTIVE"
-              },
-              include: {
-                organization: true
-              },
-              orderBy: {
-                createdAt: "asc"
-              }
-            }
-          }
-        }
-      }
-    })
-  ]);
-  const groupsById = new Map(
-    profiles.map((profile) => [
-      profile.groupId,
-      {
-        groupId: profile.groupId,
-        group: profile.group
-      }
-    ])
-  );
-
-  for (const membership of managedOrganizations) {
-    for (const managedGroup of membership.organization.groups) {
-      groupsById.set(managedGroup.id, {
-        groupId: managedGroup.id,
-        group: managedGroup
-      });
-    }
-  }
-
-  return [...groupsById.values()];
 }
 
 function formatAttendanceStatus(status?: "GOING" | "NOT_GOING" | "WAITLIST" | "UNKNOWN") {
