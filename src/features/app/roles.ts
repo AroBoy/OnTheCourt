@@ -1,31 +1,32 @@
 import { prisma } from "@/db/prisma";
 
 export async function getCanManageGroup(userId: string, groupId: string) {
-  const membership = await prisma.groupMembership.findFirst({
+  const group = await prisma.group.findUnique({
     where: {
-      userId,
-      groupId,
-      status: "ACTIVE"
+      id: groupId
     },
     include: {
-      group: {
+      organization: {
         include: {
-          organization: {
-            include: {
-              memberships: {
-                where: {
-                  userId,
-                  status: "ACTIVE"
-                }
-              }
+          memberships: {
+            where: {
+              userId,
+              status: "ACTIVE"
             }
           }
         }
       }
     }
   });
+  const membership = await prisma.groupMembership.findFirst({
+    where: {
+      userId,
+      groupId,
+      status: "ACTIVE"
+    }
+  });
 
-  const organizationRole = membership?.group.organization.memberships[0]?.role;
+  const organizationRole = group?.organization.memberships[0]?.role;
   return (
     membership?.role === "OWNER" ||
     membership?.role === "ADMIN" ||

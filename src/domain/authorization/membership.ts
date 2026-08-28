@@ -1,6 +1,19 @@
 import { prisma } from "@/db/prisma";
 
 export async function requireGroupMembership(userId: string, groupId: string) {
+  const group = await prisma.group.findUnique({
+    where: {
+      id: groupId
+    },
+    include: {
+      organization: true
+    }
+  });
+
+  if (!group) {
+    throw new Error("Group membership required.");
+  }
+
   const membership = await prisma.groupMembership.findFirst({
     where: {
       userId,
@@ -16,14 +29,10 @@ export async function requireGroupMembership(userId: string, groupId: string) {
     }
   });
 
-  if (!membership) {
-    throw new Error("Group membership required.");
-  }
-
   const organizationMembership = await prisma.organizationMembership.findFirst({
     where: {
       userId,
-      organizationId: membership.group.organizationId,
+      organizationId: group.organizationId,
       status: "ACTIVE"
     }
   });
@@ -32,7 +41,23 @@ export async function requireGroupMembership(userId: string, groupId: string) {
     throw new Error("Organization membership required.");
   }
 
-  return { groupMembership: membership, organizationMembership };
+  if (!membership && organizationMembership.role !== "OWNER" && organizationMembership.role !== "ADMIN") {
+    throw new Error("Group membership required.");
+  }
+
+  return {
+    groupMembership: membership ?? {
+      id: `organization-${organizationMembership.id}`,
+      userId,
+      groupId,
+      role: organizationMembership.role,
+      status: organizationMembership.status,
+      createdAt: organizationMembership.createdAt,
+      updatedAt: organizationMembership.updatedAt,
+      group
+    },
+    organizationMembership
+  };
 }
 
 export async function requireGroupRole(
